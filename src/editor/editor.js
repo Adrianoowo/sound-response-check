@@ -10,6 +10,7 @@ import { AudioManager } from '../shared/audio/AudioManager.js';
 import { Synthesizer } from '../shared/audio/Synthesizer.js';
 import { SingleButton } from '../shared/input/SingleButton.js';
 import { TrackerClient } from '../shared/tracking/TrackerClient.js';
+import QRCode from 'qrcode';
 
 let _idCounter = 0;
 export function generateUniqueId(prefix = 'cue') {
@@ -213,6 +214,7 @@ class SpatialScenarioEditor {
     this.renderAll();
     await this.loadInitialScenario();
     this.renderAll();
+    this.initTrackerQrPopup();
     this.isReady = true;
     return this;
   }
@@ -226,6 +228,14 @@ class SpatialScenarioEditor {
       audioStatusText: document.getElementById('audioStatusText'),
       trackerStatusBadge: document.getElementById('trackerStatusBadge'),
       trackerStatusText: document.getElementById('trackerStatusText'),
+      btnOpenTrackerQr: document.getElementById('btnOpenTrackerQr'),
+      trackerQrModal: document.getElementById('trackerQrModal'),
+      btnCloseTrackerQrModal: document.getElementById('btnCloseTrackerQrModal'),
+      btnDoneTrackerQrModal: document.getElementById('btnDoneTrackerQrModal'),
+      btnCopyTrackerQrUrl: document.getElementById('btnCopyTrackerQrUrl'),
+      chkHideTrackerQrStartup: document.getElementById('chkHideTrackerQrStartup'),
+      trackerQrCanvas: document.getElementById('trackerQrCanvas'),
+      trackerQrUrl: document.getElementById('trackerQrUrl'),
       btnUndo: document.getElementById('btnUndo'),
       btnRedo: document.getElementById('btnRedo'),
       btnNewScenario: document.getElementById('btnNewScenario'),
@@ -1016,6 +1026,27 @@ class SpatialScenarioEditor {
         e.preventDefault();
         this.dom.trackerStatusBadge.click();
       }
+    });
+
+    // Tracker QR Modal
+    this.dom.btnOpenTrackerQr?.addEventListener('click', () => this.openTrackerQrModal());
+    this.dom.btnCloseTrackerQrModal?.addEventListener('click', () => this.closeTrackerQrModal());
+    this.dom.btnDoneTrackerQrModal?.addEventListener('click', () => this.closeTrackerQrModal());
+    this.dom.trackerQrModal?.addEventListener('click', (e) => {
+      if (e.target === this.dom.trackerQrModal) this.closeTrackerQrModal();
+    });
+    this.dom.btnCopyTrackerQrUrl?.addEventListener('click', async () => {
+      const url = this.dom.trackerQrUrl?.textContent;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        this.showToast('Tracker URL copied to clipboard');
+      } catch {
+        this.showToast('Copy failed — select the URL manually');
+      }
+    });
+    this.dom.chkHideTrackerQrStartup?.addEventListener('change', (e) => {
+      localStorage.setItem('hideTrackerQrOnStartup', e.target.checked ? 'true' : 'false');
     });
 
     // Head tracker client callbacks
@@ -4775,6 +4806,49 @@ class SpatialScenarioEditor {
     this.drawRadar();
     this.updateCueInspector();
     this.updateUndoRedoUI();
+  }
+
+  async initTrackerQrPopup() {
+    const hideOnStartup = localStorage.getItem('hideTrackerQrOnStartup') === 'true';
+    if (this.dom.chkHideTrackerQrStartup) {
+      this.dom.chkHideTrackerQrStartup.checked = hideOnStartup;
+    }
+    if (!hideOnStartup) {
+      await this.openTrackerQrModal();
+    }
+  }
+
+  async openTrackerQrModal() {
+    if (!this.dom.trackerQrModal) return;
+
+    let trackerUrl = `${window.location.origin}/src/tracker/index.html`;
+    try {
+      const res = await fetch('/__tracker-info');
+      if (res.ok) {
+        const info = await res.json();
+        if (info?.url) trackerUrl = info.url;
+      }
+    } catch {
+      // Fallback to current origin if not running under Vite dev server
+    }
+
+    if (this.dom.trackerQrUrl) {
+      this.dom.trackerQrUrl.textContent = trackerUrl;
+    }
+
+    if (this.dom.trackerQrCanvas) {
+      await QRCode.toCanvas(this.dom.trackerQrCanvas, trackerUrl, {
+        width: 220,
+        margin: 1,
+        color: { dark: '#0a0c10', light: '#ffffff' }
+      });
+    }
+
+    this.dom.trackerQrModal.classList.remove('hidden');
+  }
+
+  closeTrackerQrModal() {
+    this.dom.trackerQrModal?.classList.add('hidden');
   }
 }
 

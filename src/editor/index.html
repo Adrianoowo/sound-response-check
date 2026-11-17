@@ -48,6 +48,7 @@
         <span class="status-dot dot-amber"></span>
         <span class="status-text" id="trackerStatusText">TRACKER: SIMULATED (CLICK TO CONNECT)</span>
       </div>
+      <button id="btnOpenTrackerQr" class="btn btn-secondary btn-sm" title="Show QR code to connect phone head tracker">SCAN QR</button>
     </div>
 
     <div class="header-right">
@@ -834,6 +835,37 @@
           <button id="btnApplyJsonModal" class="btn btn-primary" title="Apply JSON edits directly to editor scenario">APPLY CHANGES</button>
           <button id="btnCopyJsonModal" class="btn btn-secondary">COPY TO CLIPBOARD</button>
           <button id="btnDownloadJsonModal" class="btn btn-secondary">DOWNLOAD FILE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tracker QR Modal -->
+  <div id="trackerQrModal" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 400px; text-align: center;">
+      <div class="modal-header">
+        <h3 class="modal-title">CONNECT PHONE HEAD TRACKER</h3>
+        <button id="btnCloseTrackerQrModal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px;">
+        <p style="margin: 0; color: #94a3b8; font-size: 0.85rem;">
+          Scan this QR code with your phone camera (on the same Wi-Fi) to open the head tracker:
+        </p>
+        <div style="background: #ffffff; padding: 12px; border-radius: 10px; display: inline-flex;">
+          <canvas id="trackerQrCanvas"></canvas>
+        </div>
+        <code id="trackerQrUrl" style="font-size: 0.78rem; color: #00e5ff; word-break: break-all; background: #0f172a; padding: 8px 10px; border-radius: 6px; border: 1px solid #1e293b; width: 100%; box-sizing: border-box;"></code>
+        <p style="margin: 0; color: #64748b; font-size: 0.75rem;">
+          Accept the self-signed HTTPS warning on your phone, then tap <strong>START TRACKING</strong>.
+        </p>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #94a3b8; cursor: pointer;">
+          <input type="checkbox" id="chkHideTrackerQrStartup"> Don't show on startup
+        </label>
+        <div class="modal-actions">
+          <button id="btnCopyTrackerQrUrl" class="btn btn-secondary btn-sm">COPY URL</button>
+          <button id="btnDoneTrackerQrModal" class="btn btn-primary btn-sm">CLOSE</button>
         </div>
       </div>
     </div>

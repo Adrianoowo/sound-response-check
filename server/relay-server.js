@@ -42,6 +42,8 @@ wss.on('connection', (ws, req) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`[Relay Server] Listening for tracker connections on ws://localhost:${PORT}`);
+const HOST = process.env.HOST || '0.0.0.0';
+
+server.listen(PORT, HOST, () => {
+  console.log(`[Relay Server] Listening for tracker connections on ws://${HOST}:${PORT}`);
 });

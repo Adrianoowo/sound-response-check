@@ -2,15 +2,99 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>The Sound Response Check — Head Tracking Gyroscope Client</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>The Sound Response Check — Head Tracker</title>
   <link rel="stylesheet" href="../editor/editor.css">
+  <style>
+    body.tracker-body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0a0c10;
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      box-sizing: border-box;
+      text-align: center;
+    }
+    .tracker-card {
+      width: 100%;
+      max-width: 380px;
+      background: #11151d;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .tracker-title {
+      margin: 0;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.25rem;
+      letter-spacing: 0.08em;
+      color: #00e5ff;
+    }
+    .tracker-status {
+      font-size: 0.85rem;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #94a3b8;
+    }
+    .tracker-status.connected {
+      border-color: #10b981;
+      color: #34d399;
+    }
+    .tracker-status.error {
+      border-color: #ef4444;
+      color: #f87171;
+    }
+    .yaw-readout {
+      font-size: 2.5rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin: 8px 0;
+    }
+    .tracker-btn {
+      padding: 14px 18px;
+      border-radius: 8px;
+      border: 1px solid #00e5ff;
+      background: rgba(0, 229, 255, 0.12);
+      color: #00e5ff;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tracker-btn.secondary {
+      border-color: #475569;
+      background: #1e293b;
+      color: #e2e8f0;
+    }
+    .tracker-hint {
+      font-size: 0.75rem;
+      color: #64748b;
+      line-height: 1.5;
+      margin: 0;
+    }
+  </style>
 </head>
-<body class="dark-theme">
-  <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100vh; gap:16px;">
-    <h1 style="font-family:'Space Grotesk',sans-serif; color:#00e5ff;">HEAD TRACKER RELAY</h1>
-    <p style="color:#94a3b8; font-family:'JetBrains Mono',monospace;">Mobile DeviceOrientation Gyroscope Streamer</p>
-    <a href="../editor/index.html" class="btn btn-secondary">Open Timeline Editor</a>
+<body class="dark-theme tracker-body">
+  <div class="tracker-card">
+    <h1 class="tracker-title">HEAD TRACKER RELAY</h1>
+    <div id="wsStatus" class="tracker-status">WS: DISCONNECTED</div>
+    <div id="yawReadout" class="yaw-readout">0.0°</div>
+    <button id="connectBtn" class="tracker-btn" type="button">START TRACKING</button>
+    <button id="zeroBtn" class="tracker-btn secondary" type="button">ZERO / RECALIBRATE</button>
+    <p id="sensorHint" class="tracker-hint">
+      Connects to WebSocket relay on port 8080 and streams DeviceOrientation yaw.
+    </p>
   </div>
+  <script type="module" src="./tracker.js"></script>
 </body>
 </html>
