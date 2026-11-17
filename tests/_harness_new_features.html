@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+  <iframe id="editorFrame" src="http://127.0.0.1:60172/src/editor/index.html" style="width:1280px; height:900px;"></iframe>
+  <script>
+    const frame = document.getElementById('editorFrame');
+    frame.onload = async () => {
+      try {
+        const win = frame.contentWindow;
+        const doc = frame.contentDocument;
+
+        let attempts = 0;
+        while (!win.editorApp && attempts < 60) {
+          await new Promise(r => setTimeout(r, 100));
+          attempts++;
+        }
+
+        if (!win.editorApp) {
+          document.body.setAttribute('data-test-result', JSON.stringify({ error: 'TIMEOUT_WAITING_FOR_EDITOR' }));
+          return;
+        }
+
+        const testFn = async () => {
+          
+          const app = win.editorApp;
+          app.loadPreset('stage_1_calib');
+          const stage = app.getCurrentStage();
+          
+          // Add custom trigger zone
+          app.addTriggerZoneToCurrentStage();
+          const zone1 = stage.triggerZones[0];
+          app.selectTriggerZone(zone1.id);
+          
+          // Duplicate via keyboard shortcut Ctrl+D
+          win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'd', code: 'KeyD', ctrlKey: true, bubbles: true }));
+          const countAfterDup = stage.triggerZones.length;
+          const zone2 = stage.triggerZones[1];
+          
+          // Select duplicated zone and delete it via Delete key
+          if (zone2) app.selectTriggerZone(zone2.id);
+          win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true }));
+          const countAfterDelete = stage.triggerZones.length;
+          
+          // Deselect by clicking empty track background
+          app.selectTriggerZone(zone1.id);
+          const beforeDeselectZone = app.selectedTriggerZoneId;
+          
+          doc.getElementById('timelineTracks').click();
+          const afterDeselectZone = app.selectedTriggerZoneId;
+          const afterDeselectType = app.selectedZoneType;
+          const isTriggerInspectorHidden = doc.getElementById('triggerZoneInspectorForm').classList.contains('hidden');
+          
+          return {
+            countAfterDup,
+            countAfterDelete,
+            beforeDeselectZone,
+            afterDeselectZone,
+            afterDeselectType,
+            isTriggerInspectorHidden
+          };
+        
+        };
+
+        const result = await testFn();
+        document.body.setAttribute('data-test-result', JSON.stringify({ success: true, data: result }));
+      } catch (err) {
+        document.body.setAttribute('data-test-result', JSON.stringify({ error: err.toString(), stack: err.stack }));
+      }
+    };
+  </script>
+</body>
+</html>

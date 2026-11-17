@@ -1,0 +1,27 @@
+{
+  "name": "sound-response-check",
+  "version": "1.0.0",
+  "description": "Blindfolded Audiometric Horror Experience — The Sound Response Check",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "python -m http.server 8000"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  },
+  "keywords": [
+    "web-audio-api",
+    "spatial-audio",
+    "hrtf",
+    "binaural",
+    "single-button",
+    "horror",
+    "daw",
+    "timeline-editor"
+  ],
+  "author": "Devine Studio",
+  "license": "MIT"
+}

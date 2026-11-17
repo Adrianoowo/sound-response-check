@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+  <iframe id="editorFrame" src="http://127.0.0.1:57043/src/editor/index.html" style="width:1280px; height:900px;"></iframe>
+  <script>
+    const frame = document.getElementById('editorFrame');
+    frame.onload = async () => {
+      try {
+        const win = frame.contentWindow;
+        const doc = frame.contentDocument;
+
+        let attempts = 0;
+        while ((!win.editorApp || !win.editorApp.isReady) && attempts < 60) {
+          await new Promise(r => setTimeout(r, 100));
+          attempts++;
+        }
+
+        if (!win.editorApp) {
+          document.body.setAttribute('data-test-result', JSON.stringify({ error: 'TIMEOUT_WAITING_FOR_EDITOR' }));
+          return;
+        }
+
+        if (win.editorApp.readyPromise) {
+          await win.editorApp.readyPromise;
+        }
+
+        const testFn = async () => {
+          
+          const app = win.editorApp;
+          app.loadPreset('stage_1_calib');
+          app.clearHistory();
+
+          // 1. Synchronous canUndo immediately after checkbox toggle (zero delay)
+          const cue = app.getCurrentStage().cues[0];
+          app.selectCue(cue.id);
+          const cueCheckbox = doc.getElementById('cueExpectResponseCheckbox');
+          cueCheckbox.checked = !cue.expectResponse;
+          cueCheckbox.dispatchEvent(new win.Event('change', { bubbles: true }));
+          const canUndoSynchronous = app.canUndo();
+          const btnUndoEnabledSync = !doc.getElementById('btnUndo').disabled;
+
+          // 2. Expected response zone selection retention on undo
+          app.clearHistory();
+          app.selectExpectedResponseZone();
+          const zoneTypeBeforeEdit = app.selectedZoneType;
+          const minLatInput = doc.getElementById('respZoneMinLatencyInput');
+          const initialMinLat = app.getCurrentStage().expectedResponseWindow.minLatencyMs;
+          minLatInput.value = initialMinLat + 100;
+          minLatInput.dispatchEvent(new win.Event('change', { bubbles: true }));
+
+          app.undo();
+          const zoneTypeAfterUndo = app.selectedZoneType;
+          const respFormHiddenAfterUndo = doc.getElementById('responseZoneInspectorForm').classList.contains('hidden');
+          const minLatAfterUndo = app.getCurrentStage().expectedResponseWindow.minLatencyMs;
+
+          // 3. Playback with future cue and rapid undo cue re-sync
+          app.startPlayback();
+          app.playheadTime = 1.0;
+          app.addCueToCurrentStage('sine');
+          const addedCue = app.getCurrentStage().cues[app.getCurrentStage().cues.length - 1];
+          addedCue.time = 5.0; // ahead of playhead (1.0s)
+
+          // Manually add to triggered set to simulate a stale trigger
+          app.triggeredCuesInPlayback.add(addedCue.id);
+          // Apply snapshot or undo to trigger re-sync
+          app.undo();
+          const staleCuePresentInTriggered = app.triggeredCuesInPlayback.has(addedCue.id);
+          app.stopPlayback();
+
+          // 4. Corrupted localStorage draft purge
+          win.localStorage.setItem('sound_response_scenario_draft', '{invalid json syntax}');
+          app._initialScenarioLoaded = false;
+          await app.loadInitialScenario();
+          const draftAfterCorruptedLoad = win.localStorage.getItem('sound_response_scenario_draft');
+          const scenarioValidAfterRecovery = Boolean(app.scenario && app.scenario.stages && app.scenario.stages.length > 0);
+
+          return {
+            canUndoSynchronous,
+            btnUndoEnabledSync,
+            zoneTypeBeforeEdit,
+            zoneTypeAfterUndo,
+            respFormHiddenAfterUndo,
+            minLatAfterUndo,
+            initialMinLat,
+            staleCuePresentInTriggered,
+            draftAfterCorruptedLoad,
+            scenarioValidAfterRecovery
+          };
+        
+        };
+
+        const result = await testFn();
+        document.body.setAttribute('data-test-result', JSON.stringify({ success: true, data: result }));
+      } catch (err) {
+        document.body.setAttribute('data-test-result', JSON.stringify({ error: err.toString(), stack: err.stack }));
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+  <iframe id="editorFrame" src="http://127.0.0.1:50707/src/editor/index.html" style="width:1280px; height:900px;"></iframe>
+  <script>
+    const frame = document.getElementById('editorFrame');
+    frame.onload = async () => {
+      try {
+        const win = frame.contentWindow;
+        const doc = frame.contentDocument;
+
+        let attempts = 0;
+        while ((!win.editorApp || !win.editorApp.isReady) && attempts < 60) {
+          await new Promise(r => setTimeout(r, 100));
+          attempts++;
+        }
+
+        if (!win.editorApp) {
+          document.body.setAttribute('data-test-result', JSON.stringify({ error: 'TIMEOUT_WAITING_FOR_EDITOR' }));
+          return;
+        }
+
+        if (win.editorApp.readyPromise) {
+          await win.editorApp.readyPromise;
+        }
+
+        const testFn = async () => {
+          
+        const app = win.editorApp;
+        app.loadPreset('stage_1_calib');
+        // Disable response zone on stage
+        app.setResponseZoneEnabled(false, false);
+
+        // Select first cue
+        const stage = app.getCurrentStage();
+        app.selectCue(stage.cues[0].id);
+
+        // Check Expect Response in Cue Inspector
+        const cueCheckbox = doc.getElementById('cueExpectResponseCheckbox');
+        cueCheckbox.checked = true;
+        cueCheckbox.dispatchEvent(new win.Event('change', { bubbles: true }));
+
+        const isZoneEnabledAfterCueCheck = app.isResponseZoneEnabled();
+        const stageCheckboxChecked = doc.getElementById('stageResponseZoneEnabledInput').checked;
+        const btnStageToggleText = doc.getElementById('btnStageToggleResponseZone').textContent;
+        const timelineCount = doc.querySelectorAll('.timeline-response-zone').length;
+
+        return {
+          isZoneEnabledAfterCueCheck,
+          stageCheckboxChecked,
+          btnStageToggleText,
+          timelineCount
+        };
+        
+        };
+
+        const result = await testFn();
+        document.body.setAttribute('data-test-result', JSON.stringify({ success: true, data: result }));
+      } catch (err) {
+        document.body.setAttribute('data-test-result', JSON.stringify({ error: err.toString(), stack: err.stack }));
+      }
+    };
+  </script>
+</body>
+</html>

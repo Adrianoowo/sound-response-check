@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Sound Response Check — Spatial Timeline Editor</title>
+  <link rel="stylesheet" href="editor.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="dark-theme">
+  <!-- Top App Navigation / Status Bar -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand">
+        <span class="brand-badge">CLINICAL DAW</span>
+        <h1 class="brand-title">THE SOUND RESPONSE CHECK <span class="dim">// SPATIAL TIMELINE EDITOR</span></h1>
+      </div>
+      <div class="scenario-meta-inputs">
+        <label class="meta-label">
+          <span>SCENARIO</span>
+          <input type="text" id="scenarioTitleInput" class="compact-input" value="Clinical Audiometric Baseline Test" title="Scenario Title">
+        </label>
+        <label class="meta-label">
+          <span>VER</span>
+          <input type="text" id="scenarioVersionInput" class="compact-input version-input" value="1.0" title="Scenario Version">
+        </label>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <!-- Simple / Advanced View Mode Switcher -->
+      <div class="view-mode-toggle" id="viewModeToggle" title="Switch between Simple focused view and Advanced cockpit view">
+        <span class="mode-switch-label">MODE:</span>
+        <div class="mode-btn-group" role="group" aria-label="Editor View Mode">
+          <button id="btnModeSimple" class="mode-btn active" type="button" data-mode="simple">✦ SIMPLE</button>
+          <button id="btnModeAdvanced" class="mode-btn" type="button" data-mode="advanced">⚙ ADVANCED</button>
+        </div>
+      </div>
+
+      <!-- Status Badges -->
+      <div class="status-indicator" id="audioStatusBadge" title="Web Audio API Status">
+        <span class="status-dot dot-cyan"></span>
+        <span class="status-text" id="audioStatusText">AUDIO: READY</span>
+      </div>
+      <div class="status-indicator interactive-badge" id="trackerStatusBadge" title="Click to connect / disconnect live WebSocket tracker (ws://localhost:8080)" role="button" tabindex="0">
+        <span class="status-dot dot-amber"></span>
+        <span class="status-text" id="trackerStatusText">TRACKER: SIMULATED (CLICK TO CONNECT)</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <!-- Scenario Actions -->
+      <div class="btn-group">
+        <button id="btnUndo" class="btn btn-secondary btn-sm" title="Undo (Ctrl+Z / Cmd+Z)" disabled>↶ UNDO</button>
+        <button id="btnRedo" class="btn btn-secondary btn-sm" title="Redo (Ctrl+Y / Cmd+Shift+Z)" disabled>↷ REDO</button>
+        <button id="btnNewScenario" class="btn btn-secondary btn-sm" title="Create new scenario">NEW</button>
+        <div class="dropdown-wrapper">
+          <button id="btnTemplates" class="btn btn-secondary btn-sm" title="Load experience preset">PRESETS ▾</button>
+          <div id="presetsDropdown" class="dropdown-menu hidden">
+            <button class="dropdown-item" data-preset="full_5_stages">Full 5-Phase Horror Arc</button>
+            <button class="dropdown-item" data-preset="stage_1_calib">Phase 1: Pure Sine Calibration</button>
+            <button class="dropdown-item" data-preset="stage_2_spatial">Phase 2: Spatial Shift & Azimuth</button>
+            <button class="dropdown-item" data-preset="stage_3_infrasound">Phase 3: Somatic Infrasound</button>
+            <button class="dropdown-item" data-preset="stage_4_degradation">Phase 4: Sensory Degradation</button>
+            <button class="dropdown-item" data-preset="stage_5_whisperer">Phase 5: The Uncanny Whisperer</button>
+            <hr class="dropdown-divider">
+            <button class="dropdown-item" data-preset="empty">Empty Scenario</button>
+          </div>
+        </div>
+        <button id="btnImportJson" class="btn btn-secondary btn-sm" title="Import JSON file">IMPORT</button>
+        <input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden">
+        <button id="btnExportJson" class="btn btn-primary btn-sm" title="Export and download scenario.json">EXPORT JSON</button>
+        <button id="btnViewJson" class="btn btn-secondary btn-sm" title="View raw JSON">JSON</button>
+      </div>
+
+      <!-- Master Volume -->
+      <div class="master-volume-control" title="Master Audio Volume">
+        <span class="vol-icon" id="volIcon">🔊</span>
+        <input type="range" id="masterVolumeSlider" min="0" max="1" step="0.01" value="0.85" class="slider-vol">
+        <span id="masterVolumeVal" class="vol-readout">85%</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Layout -->
+  <main class="editor-workspace">
+    <!-- LEFT PANEL: Stages Manager & Stage Metadata -->
+    <aside class="panel stages-panel">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="panel-icon">☰</span>
+          <h2 class="panel-title">EXPERIENCE STAGES</h2>
+        </div>
+        <button id="btnAddStage" class="btn btn-xs btn-primary" title="Add a new stage">+ STAGE</button>
+      </div>
+
+      <div class="stages-list-scroll">
+        <div id="stagesList" class="stages-list">
+          <!-- Dynamically populated stages -->
+        </div>
+      </div>
+
+      <!-- Stage Settings Form -->
+      <div class="stage-inspector-section">
+        <div class="sub-header">
+          <span class="sub-title">STAGE CONFIGURATION</span>
+          <span class="active-stage-id" id="lblActiveStageId">stage_01</span>
+        </div>
+
+        <div class="stage-form">
+          <label class="form-row">
+            <span class="form-label">Stage ID:</span>
+            <input type="text" id="stageIdInput" class="form-input" placeholder="stage_id">
+          </label>
+
+          <label class="form-row">
+            <span class="form-label">Stage Name:</span>
+            <input type="text" id="stageNameInput" class="form-input" placeholder="Stage Title">
+          </label>
+
+          <label class="form-row">
+            <span class="form-label">Voice Prompt:</span>
+            <div class="input-with-action">
+              <input type="text" id="stageVoiceInput" class="form-input" placeholder="assets/audio/voice/prompt.mp3">
+              <button id="btnPreviewVoice" class="btn btn-xs btn-secondary" title="Audition voice prompt">▶</button>
+            </div>
+          </label>
+
+          <label class="form-row">
+            <span class="form-label">Instruction Text:</span>
+            <textarea id="stageInstructionTextInput" class="form-textarea" rows="2" placeholder="Blindfolded instruction prompt..."></textarea>
+          </label>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Timeout (s):</span>
+              <input type="number" id="stageTimeoutInput" class="form-input" min="1" max="120" step="0.5" value="16.0">
+            </label>
+            <label class="form-cell checkbox-cell">
+              <span class="form-label">Require Button:</span>
+              <input type="checkbox" id="stageRequireResponseInput" class="form-checkbox" checked>
+            </label>
+          </div>
+
+          <!-- Expected Response Zone Controls in Stage Inspector -->
+          <div class="stage-response-zone-box" id="stageResponseZoneBox">
+            <div class="form-row-grid">
+              <label class="form-cell checkbox-cell">
+                <span class="form-label">Response Zone:</span>
+                <input type="checkbox" id="stageResponseZoneEnabledInput" class="form-checkbox" checked title="Enable or disable the expected response zone for this stage">
+              </label>
+              <div class="form-cell-btn-container" style="display:flex; align-items:flex-end; gap:4px;">
+                <button type="button" id="btnStageInspectResponseZone" class="btn btn-xxs btn-secondary" title="Inspect / Configure Expected Response Zone">INSPECT</button>
+                <button type="button" id="btnStageToggleResponseZone" class="btn btn-xxs btn-danger" style="flex:1;" title="Enable or disable response zone">DISABLE ZONE</button>
+                <button type="button" id="btnStageDisableResponseZone" class="btn btn-xxs btn-danger hidden" title="Disable response zone">DISABLE</button>
+                <button type="button" id="btnStageEnableResponseZone" class="btn btn-xxs btn-success hidden" title="Enable response zone">ENABLE</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Min Latency (ms):</span>
+              <input type="number" id="stageMinLatencyInput" class="form-input" min="50" max="2000" step="25" value="150">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Max Latency (ms):</span>
+              <input type="number" id="stageMaxLatencyInput" class="form-input" min="500" max="10000" step="100" value="2500">
+            </label>
+          </div>
+
+          <div class="stage-actions-bar">
+            <button id="btnDuplicateStage" class="btn btn-xs btn-secondary" title="Duplicate this stage">DUPLICATE</button>
+            <button id="btnDeleteStage" class="btn btn-xs btn-danger" title="Delete this stage">DELETE</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER PANEL: Visual Timeline & Sequencer -->
+    <section class="panel timeline-panel">
+      <!-- Transport Toolbar -->
+      <div class="transport-bar">
+        <div class="transport-left">
+          <button id="btnPlayPause" class="btn btn-transport play-btn" title="Play / Pause Stage (Spacebar)">
+            <span id="playIcon" class="transport-icon">▶</span>
+            <span id="playText">PLAY</span>
+          </button>
+          <button id="btnStop" class="btn btn-transport stop-btn" title="Stop & Rewind">
+            <span class="transport-icon">⏹</span>
+            <span>STOP</span>
+          </button>
+          <button id="btnLoop" class="btn btn-transport btn-toggle" title="Toggle Loop Mode">
+            <span class="transport-icon">🔁</span>
+            <span>LOOP</span>
+          </button>
+          <div class="timecode-display" title="Current Playhead / Stage Total">
+            <span id="currentTimecode" class="tc-current">00:00.000</span>
+            <span class="tc-slash">/</span>
+            <span id="totalTimecode" class="tc-total">00:16.000</span>
+          </div>
+        </div>
+
+        <div class="transport-center">
+          <div class="cue-add-strip">
+            <span class="strip-label">+ CUE:</span>
+            <button class="btn btn-xs btn-cue-add btn-add-sine" data-cue-type="sine" title="Add pure clinical sine tone">+ SINE</button>
+            <button class="btn btn-xs btn-cue-add btn-add-shepard" data-cue-type="shepard" title="Add psychoacoustic Shepard glissando">+ SHEPARD</button>
+            <button class="btn btn-xs btn-cue-add btn-add-subbass" data-cue-type="subbass" title="Add 30-60Hz sub-bass somatic infrasound">+ SUB-BASS</button>
+            <button class="btn btn-xs btn-cue-add btn-add-noise" data-cue-type="noise" title="Add clinical noise burst">+ NOISE</button>
+            <button class="btn btn-xs btn-cue-add btn-add-sample" data-cue-type="sample" title="Add audio sample / whisper">+ SAMPLE</button>
+            <button class="btn btn-xs btn-cue-add btn-add-trigger" data-cue-type="trigger" title="Add stage jump trigger cue">⚡ + TRIGGER</button>
+            <button id="btnAddTriggerZone" class="btn btn-xs btn-secondary btn-add-zone" title="Add custom trigger zone to timeline">⛶ + ZONE</button>
+            <button id="btnAddHoldZone" class="btn btn-xs btn-secondary btn-add-hold-zone" title="Add hold zone to timeline (customizable minimum press time & sound)">⏳ + HOLD ZONE</button>
+            <button id="btnAddResponseZone" class="btn btn-xs btn-secondary btn-add-resp-zone" title="Add / Enable expected response zone on stage or cue">⏱ + RESP ZONE</button>
+          </div>
+        </div>
+
+        <div class="transport-right">
+          <div class="zoom-controls">
+            <button id="btnZoomOut" class="btn btn-xs btn-secondary" title="Zoom Out Timeline scale">−</button>
+            <span id="zoomReadout" class="zoom-text">60 px/s</span>
+            <button id="btnZoomIn" class="btn btn-xs btn-secondary" title="Zoom In Timeline scale">+</button>
+          </div>
+          <button id="btnAuditionStage" class="btn btn-xs btn-secondary" title="Audition stage from start">AUDITION</button>
+        </div>
+      </div>
+
+      <!-- Timeline Canvas Container -->
+      <div class="timeline-scroll-container" id="timelineScrollContainer">
+        <div class="timeline-canvas-wrapper" id="timelineCanvasWrapper">
+          <!-- Time Ruler (Seconds, sub-ticks) -->
+          <div class="timeline-ruler" id="timelineRuler">
+            <!-- Ruler ticks rendered dynamically -->
+          </div>
+
+          <!-- Playhead line -->
+          <div class="timeline-playhead" id="timelinePlayhead">
+            <div class="playhead-cap"></div>
+            <div class="playhead-line"></div>
+          </div>
+
+          <!-- Tracks Container -->
+          <div class="timeline-tracks" id="timelineTracks">
+            <!-- Cue blocks rendered dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Timeline Cue Details Bar -->
+      <div class="timeline-footer-bar">
+        <div class="cue-status-left" id="cueSelectionSummary">
+          <span class="dim">Select a cue on the timeline or 360° radar to inspect and fine-tune.</span>
+        </div>
+        <div class="cue-shortcuts-hint">
+          <span>Shortcuts: <kbd>Space</kbd> Play / Single Button · <kbd>Esc</kbd> Stop · <kbd>Del</kbd> Delete Cue · <kbd>Ctrl+D</kbd> Duplicate</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: 360° Polar Radar & Cue Inspector -->
+    <aside class="panel radar-inspector-panel">
+      <!-- 360° Spatial Radar Section -->
+      <div class="radar-section">
+        <div class="panel-header radar-header">
+          <div class="panel-title-group">
+            <span class="panel-icon">◎</span>
+            <h2 class="panel-title" id="lblSpatialPanelTitle">360° SPATIAL RADAR</h2>
+          </div>
+          <span class="radar-coord-badge" id="lblRadarCoords">AZ: 0° · DIST: 1.0m</span>
+        </div>
+
+        <!-- Simplified Spatial Selector (Simple Mode) -->
+        <div id="simpleSpatialControls" class="simple-spatial-controls">
+          <div class="simple-spatial-header">
+            <span class="simple-spatial-title">DIRECTION</span>
+            <span class="active-azimuth-readout" id="lblSimpleAzimuth">Front (0°)</span>
+          </div>
+          <div class="simple-dir-grid">
+            <button type="button" id="btnDirFront" class="btn btn-secondary btn-simple-dir active" data-az="0" title="Front (0°)">▲ FRONT (0°)</button>
+            <button type="button" id="btnDirRight" class="btn btn-secondary btn-simple-dir" data-az="90" title="Right (+90°)">► RIGHT (+90°)</button>
+            <button type="button" id="btnDirLeft" class="btn btn-secondary btn-simple-dir" data-az="-90" title="Left (-90°)">◄ LEFT (-90°)</button>
+            <button type="button" id="btnDirBehind" class="btn btn-secondary btn-simple-dir" data-az="180" title="Behind (180°)">▼ BEHIND (180°)</button>
+          </div>
+        </div>
+
+        <!-- Polar Canvas -->
+        <div class="radar-canvas-container">
+          <canvas id="radarCanvas" width="300" height="300" class="radar-canvas" title="Drag cue nodes to adjust 3D azimuth and distance. Participant faces 0° North."></canvas>
+          <div class="radar-legend">
+            <span class="legend-item"><span class="legend-dot cyan"></span> Selected</span>
+            <span class="legend-item"><span class="legend-dot muted"></span> Stage Cues</span>
+            <span class="legend-item"><span class="legend-arrow">▲</span> Nose (0°)</span>
+          </div>
+        </div>
+
+        <!-- Simulated Listener Head Yaw Control -->
+        <div class="listener-yaw-control">
+          <div class="yaw-header">
+            <span class="yaw-title">LISTENER HEAD YAW SIMULATOR</span>
+            <span id="lblHeadYaw" class="yaw-val">0.0°</span>
+          </div>
+          <div class="yaw-slider-row">
+            <span class="yaw-edge-label">-180° L</span>
+            <input type="range" id="headYawSlider" min="-180" max="180" step="1" value="0" class="slider-yaw" title="Simulate participant turning head in room space">
+            <span class="yaw-edge-label">+180° R</span>
+          </div>
+          <div class="yaw-presets">
+            <button class="btn btn-xxs btn-secondary btn-yaw-preset" data-yaw="-90">Left 90°</button>
+            <button class="btn btn-xxs btn-secondary btn-yaw-preset" data-yaw="0">Center 0°</button>
+            <button class="btn btn-xxs btn-secondary btn-yaw-preset" data-yaw="90">Right 90°</button>
+            <button class="btn btn-xxs btn-secondary btn-yaw-preset" data-yaw="180">Behind 180°</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cue Inspector Section -->
+      <div class="cue-inspector-section">
+        <div class="panel-header inspector-header">
+          <div class="panel-title-group">
+            <span class="panel-icon">⚙</span>
+            <h2 class="panel-title">CUE INSPECTOR</h2>
+          </div>
+          <span class="cue-type-badge" id="lblCueTypeBadge">SINE</span>
+        </div>
+
+        <div id="noCueSelectedNotice" class="no-selection-notice">
+          <p>No cue selected.</p>
+          <p class="dim text-xs">Click a cue on the timeline or click a "+ CUE" button above to insert one.</p>
+        </div>
+
+        <div id="cueInspectorForm" class="cue-form hidden">
+          <!-- Cue Name & Type -->
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Cue ID / Label:</span>
+              <input type="text" id="cueNameInput" class="form-input">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Type:</span>
+              <select id="cueTypeSelect" class="form-select">
+                <option value="sine">Sine Tone (Clinical)</option>
+                <option value="shepard">Shepard Glissando</option>
+                <option value="subbass">Sub-Bass Infrasound</option>
+                <option value="noise">Noise Burst (Static)</option>
+                <option value="sample">Sample / Voice Foley</option>
+                <option value="trigger">Stage Trigger (Jump / Branch)</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- Type-Specific Parameters -->
+          <!-- 1. Sine Controls -->
+          <div id="sineParamsGroup" class="param-group">
+            <div class="form-row">
+              <div class="label-with-val">
+                <span class="form-label">Frequency (Hz):</span>
+                <span id="lblSineFreq" class="val-pill">1000 Hz</span>
+              </div>
+              <input type="range" id="sineFreqSlider" min="50" max="10000" step="25" value="1000" class="form-slider">
+              <div class="quick-freq-presets">
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="250">250</button>
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="500">500</button>
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="1000">1k</button>
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="2000">2k</button>
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="4000">4k</button>
+                <button class="btn btn-xxs btn-secondary btn-freq-preset" data-freq="8000">8k</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Shepard Controls -->
+          <div id="shepardParamsGroup" class="param-group hidden">
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Direction:</span>
+                <select id="shepardDirectionSelect" class="form-select">
+                  <option value="ascending">Ascending (Rising)</option>
+                  <option value="descending">Descending (Falling)</option>
+                </select>
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Base Freq:</span>
+                <input type="number" id="shepardBaseFreqInput" class="form-input" min="60" max="600" step="10" value="140">
+              </label>
+            </div>
+            <label class="form-row">
+              <div class="label-with-val">
+                <span class="form-label">Glissando Rate:</span>
+                <span id="lblShepardRate" class="val-pill">1.0x</span>
+              </div>
+              <input type="range" id="shepardRateSlider" min="0.2" max="3.0" step="0.1" value="1.0" class="form-slider">
+            </label>
+          </div>
+
+          <!-- 3. Sub-Bass Controls -->
+          <div id="subbassParamsGroup" class="param-group hidden">
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Freq (30-60 Hz):</span>
+                <input type="number" id="subbassFreqInput" class="form-input" min="25" max="75" step="1" value="40">
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Pulse LFO (Hz):</span>
+                <input type="number" id="subbassPulseInput" class="form-input" min="0.5" max="8.0" step="0.5" value="2.0">
+              </label>
+            </div>
+          </div>
+
+          <!-- 4. Noise Controls -->
+          <div id="noiseParamsGroup" class="param-group hidden">
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Filter Type:</span>
+                <select id="noiseFilterSelect" class="form-select">
+                  <option value="bandpass">Bandpass</option>
+                  <option value="lowpass">Lowpass</option>
+                  <option value="highpass">Highpass</option>
+                </select>
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Center Freq:</span>
+                <input type="number" id="noiseCenterFreqInput" class="form-input" min="200" max="8000" step="100" value="2000">
+              </label>
+            </div>
+          </div>
+
+          <!-- 5. Sample Controls -->
+          <div id="sampleParamsGroup" class="param-group hidden">
+            <label class="form-row">
+              <span class="form-label">Sample File Path:</span>
+              <input type="text" id="sampleFileInput" class="form-input" placeholder="assets/audio/foley/whisper.mp3">
+            </label>
+          </div>
+
+          <!-- 6. Stage Trigger Controls -->
+          <div id="triggerParamsGroup" class="param-group hidden">
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Target Stage:</span>
+                <select id="triggerTargetStageSelect" class="form-select"></select>
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Trigger Condition:</span>
+                <select id="triggerConditionSelect" class="form-select">
+                  <option value="immediate">Immediate (Timeline Hit)</option>
+                  <option value="on_response">On Button Press (Reaction)</option>
+                  <option value="on_timeout">On Miss / Timeout (Hesitation)</option>
+                </select>
+              </label>
+            </div>
+            <label class="form-row">
+              <span class="form-label">Trigger Label / Note:</span>
+              <input type="text" id="triggerActionInput" class="form-input" placeholder="e.g. Branch to Phase 2: Anomaly">
+            </label>
+          </div>
+
+          <!-- Timing Parameters -->
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Start Time (s):</span>
+              <input type="number" id="cueTimeInput" class="form-input" min="0" max="120" step="0.1" value="2.0">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Duration (s):</span>
+              <input type="number" id="cueDurationInput" class="form-input" min="0.1" max="30" step="0.1" value="0.8">
+            </label>
+          </div>
+
+          <!-- Spatial Parameters -->
+          <div class="form-row">
+            <div class="label-with-val">
+              <span class="form-label">Azimuth Angle:</span>
+              <span id="lblAzimuthVal" class="val-pill">0° (Front)</span>
+            </div>
+            <input type="range" id="cueAzimuthSlider" min="-180" max="180" step="5" value="0" class="form-slider">
+            <div class="quick-azimuth-presets">
+              <button class="btn btn-xxs btn-secondary btn-az-preset" data-az="0">Front (0°)</button>
+              <button class="btn btn-xxs btn-secondary btn-az-preset" data-az="90">Right (+90°)</button>
+              <button class="btn btn-xxs btn-secondary btn-az-preset" data-az="180">Behind (180°)</button>
+              <button class="btn btn-xxs btn-secondary btn-az-preset" data-az="-90">Left (-90°)</button>
+            </div>
+          </div>
+
+          <div class="form-row-grid advanced-spatial-group">
+            <label class="form-cell">
+              <span class="form-label">Elevation (°):</span>
+              <input type="number" id="cueElevationInput" class="form-input" min="-90" max="90" step="5" value="0">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Distance (m):</span>
+              <input type="number" id="cueDistanceInput" class="form-input" min="0.2" max="10.0" step="0.1" value="1.0">
+            </label>
+          </div>
+
+          <!-- Gain & Response Requirements -->
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <div class="label-with-val">
+                <span class="form-label">Volume:</span>
+                <span id="lblCueGain" class="val-pill">75%</span>
+              </div>
+              <input type="range" id="cueGainSlider" min="0" max="1" step="0.05" value="0.75" class="form-slider">
+            </label>
+            <label class="form-cell checkbox-cell">
+              <span class="form-label">Expect Response:</span>
+              <input type="checkbox" id="cueExpectResponseCheckbox" class="form-checkbox" checked>
+            </label>
+          </div>
+
+          <!-- Inspector Action Buttons -->
+          <div class="cue-inspector-actions">
+            <button id="btnAuditionCue" class="btn btn-sm btn-primary" title="Audition this cue through 3D HRTF audio">▶ AUDITION CUE</button>
+            <button id="btnDuplicateCue" class="btn btn-sm btn-secondary" title="Duplicate cue">DUPLICATE</button>
+            <button id="btnDeleteCue" class="btn btn-sm btn-danger" title="Delete cue">DELETE</button>
+          </div>
+        </div>
+
+        <!-- Custom Trigger Zone Inspector Form -->
+        <div id="triggerZoneInspectorForm" class="cue-form hidden">
+          <div class="panel-header inspector-header zone-header-strip">
+            <div class="panel-title-group">
+              <span class="panel-icon">⛶</span>
+              <h2 class="panel-title">TRIGGER ZONE</h2>
+            </div>
+            <span class="cue-type-badge zone-badge" id="lblZoneTypeBadge">ZONE</span>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Zone Name:</span>
+              <input type="text" id="zoneNameInput" class="form-input" placeholder="Zone Label">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Action:</span>
+              <select id="zoneActionSelect" class="form-select">
+                <option value="jump_stage">Jump to Stage on Press</option>
+                <option value="require_press">Require Button Press (Pass / Fail)</option>
+                <option value="require_silence">Require Silence (Do NOT Press)</option>
+                <option value="custom_event">Log Event / Anomaly Spike</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Start Time (s):</span>
+              <input type="number" id="zoneStartTimeInput" class="form-input" min="0" max="120" step="0.1" value="3.0">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Duration (s):</span>
+              <input type="number" id="zoneDurationInput" class="form-input" min="0.2" max="60" step="0.1" value="2.5">
+            </label>
+          </div>
+
+          <div class="form-row" id="zoneTargetStageRow">
+            <label class="form-cell full-width">
+              <span class="form-label">Target Stage (on Trigger):</span>
+              <select id="zoneTargetStageSelect" class="form-select"></select>
+            </label>
+          </div>
+
+          <label class="form-row">
+            <span class="form-label">Description / Prompt:</span>
+            <input type="text" id="zonePromptInput" class="form-input" placeholder="e.g. Pressing here branches to panic stage">
+          </label>
+
+          <div class="cue-inspector-actions">
+            <button id="btnAuditionTriggerZone" class="btn btn-sm btn-primary" title="Audition this trigger zone">⚡ TEST TRIGGER</button>
+            <button id="btnDeleteTriggerZone" class="btn btn-sm btn-danger" title="Delete this trigger zone">DELETE ZONE</button>
+          </div>
+        </div>
+
+        <!-- Custom Hold Zone Inspector Form -->
+        <div id="holdZoneInspectorForm" class="cue-form hidden">
+          <div class="panel-header inspector-header hold-zone-header-strip">
+            <div class="panel-title-group">
+              <span class="panel-icon">⏳</span>
+              <h2 class="panel-title">HOLD ZONE</h2>
+            </div>
+            <span class="cue-type-badge hold-badge" id="lblHoldZoneTypeBadge">HOLD</span>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Zone Name:</span>
+              <input type="text" id="holdZoneNameInput" class="form-input" placeholder="Hold Zone Label">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Action:</span>
+              <select id="holdZoneActionSelect" class="form-select">
+                <option value="jump_stage">Jump to Stage on Valid Hold</option>
+                <option value="require_hold">Require Button Hold (Pass / Fail)</option>
+                <option value="custom_event">Log Event / Anomaly Spike</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Start Time (s):</span>
+              <input type="number" id="holdZoneStartTimeInput" class="form-input" min="0" max="120" step="0.1" value="3.0">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Duration (s):</span>
+              <input type="number" id="holdZoneDurationInput" class="form-input" min="0.2" max="60" step="0.1" value="3.0">
+            </label>
+          </div>
+
+          <div class="form-row">
+            <div class="label-with-val">
+              <span class="form-label">Minimum Press / Hold Time:</span>
+              <span id="lblHoldZoneMinHoldMs" class="val-pill">1000 ms</span>
+            </div>
+            <input type="number" id="holdZoneMinHoldInput" class="form-input" min="0.1" max="30" step="0.1" value="1.0" placeholder="Minimum hold duration in seconds">
+          </div>
+
+          <div class="form-row" id="holdZoneTargetStageRow">
+            <label class="form-cell full-width">
+              <span class="form-label">Target Stage (on Hold Complete):</span>
+              <select id="holdZoneTargetStageSelect" class="form-select"></select>
+            </label>
+          </div>
+
+          <!-- Sound Attached to the Hold -->
+          <div class="form-section-title">
+            <span>🎵 SOUND ATTACHED TO HOLD</span>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Hold Sound:</span>
+              <select id="holdSoundTypeSelect" class="form-select">
+                <option value="none">None (Silent Hold)</option>
+                <option value="sine">Pure Sine Tone</option>
+                <option value="subbass">Sub-Bass Rumble</option>
+                <option value="shepard">Shepard Drone</option>
+                <option value="noise">Noise Texture</option>
+                <option value="sample">Sample / Foley</option>
+              </select>
+            </label>
+            <label class="form-cell" id="holdSoundFreqRow">
+              <span class="form-label">Frequency (Hz):</span>
+              <input type="number" id="holdSoundFreqInput" class="form-input" min="20" max="12000" step="10" value="440">
+            </label>
+          </div>
+
+          <div class="form-row hidden" id="holdSoundFileRow">
+            <label class="form-cell full-width">
+              <span class="form-label">Sample File:</span>
+              <input type="text" id="holdSoundFileInput" class="form-input" placeholder="assets/audio/foley/whisper.mp3">
+            </label>
+          </div>
+
+          <div class="form-row">
+            <div class="label-with-val">
+              <span class="form-label">Hold Sound Gain:</span>
+              <span id="holdSoundGainVal" class="val-pill">70%</span>
+            </div>
+            <input type="range" id="holdSoundGainSlider" min="0" max="1" step="0.05" value="0.7" class="form-slider">
+          </div>
+
+          <div class="form-row">
+            <label class="form-cell full-width">
+              <span class="form-label">Completion Sound (on goal reached):</span>
+              <select id="holdCompleteSoundSelect" class="form-select">
+                <option value="none">None</option>
+                <option value="sine">Diagnostic Chime (880Hz)</option>
+                <option value="subbass">Sub-Bass Confirmation</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="form-row">
+            <span class="form-label">Description / Prompt:</span>
+            <input type="text" id="holdZonePromptInput" class="form-input" placeholder="e.g. Hold the button to stabilize pulse">
+          </label>
+
+          <div class="cue-inspector-actions">
+            <button id="btnAuditionHoldZone" class="btn btn-sm btn-primary" title="Audition this hold zone & attached sounds">⏳ TEST HOLD</button>
+            <button id="btnDeleteHoldZone" class="btn btn-sm btn-danger" title="Delete this hold zone">DELETE ZONE</button>
+          </div>
+        </div>
+
+        <!-- Expected Response Zone Inspector Form -->
+        <div id="responseZoneInspectorForm" class="cue-form hidden">
+          <div class="panel-header inspector-header response-zone-header-strip">
+            <div class="panel-title-group">
+              <span class="panel-icon">⏱</span>
+              <h2 class="panel-title">EXPECTED RESPONSE ZONE</h2>
+            </div>
+            <span class="cue-type-badge response-badge" id="lblResponseBadge">WINDOW</span>
+          </div>
+
+          <!-- Prominent Response Zone Enable/Disable Toggle Banner -->
+          <div class="form-row response-zone-toggle-banner" id="respZoneToggleBanner">
+            <label class="form-cell checkbox-cell full-width resp-zone-toggle-label">
+              <input type="checkbox" id="respZoneEnabledCheckbox" class="form-checkbox" checked>
+              <span class="form-label resp-toggle-title">Response Zone Enabled</span>
+            </label>
+          </div>
+
+          <div id="respZoneDisabledNotice" class="form-hint-box warning-box hidden">
+            <span>⚠️ Expected Response Zone is <strong>DISABLED</strong> for this stage. Reaction times will not be evaluated, and button presses will not trigger timeouts or penalties. Click "Enable Zone" to activate.</span>
+          </div>
+
+          <div class="form-row">
+            <label class="form-cell full-width">
+              <span class="form-label">Active Stage:</span>
+              <input type="text" id="respZoneStageName" class="form-input" readonly>
+            </label>
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell">
+              <span class="form-label">Min Latency (ms):</span>
+              <input type="number" id="respZoneMinLatencyInput" class="form-input" min="50" max="5000" step="25" value="150">
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Max Latency (ms):</span>
+              <input type="number" id="respZoneMaxLatencyInput" class="form-input" min="200" max="10000" step="50" value="2500">
+            </label>
+          </div>
+
+          <div class="form-row">
+            <div class="label-with-val">
+              <span class="form-label">Tolerance Window:</span>
+              <span id="lblRespZoneTolerance" class="val-pill">2350 ms</span>
+            </div>
+            <input type="range" id="respZoneToleranceSlider" min="200" max="6000" step="50" value="2350" class="form-slider" title="Adjust reaction tolerance window">
+          </div>
+
+          <div class="form-row-grid">
+            <label class="form-cell checkbox-cell">
+              <span class="form-label">Require Button:</span>
+              <input type="checkbox" id="respZoneRequireCheckbox" class="form-checkbox" checked>
+            </label>
+            <label class="form-cell">
+              <span class="form-label">Target Cue:</span>
+              <input type="text" id="respZoneAnchorCueInput" class="form-input" readonly>
+            </label>
+          </div>
+
+          <div class="form-hint-box">
+            <span>💡 Participant must press the single physical button within this window after acoustic cues with <strong>Expect Response</strong> enabled. Drag the zone handles on the timeline to calibrate.</span>
+          </div>
+
+          <div class="cue-inspector-actions">
+            <button id="btnAuditionResponseZone" class="btn btn-sm btn-primary" title="Audition expected response timing window">▶ AUDITION WINDOW</button>
+            <button id="btnToggleResponseZone" class="btn btn-sm btn-danger" title="Disable or enable expected response zone">DISABLE ZONE</button>
+            <button id="btnDisableResponseZone" class="btn btn-sm btn-danger hidden" title="Disable expected response zone">DISABLE ZONE</button>
+            <button id="btnEnableResponseZone" class="btn btn-sm btn-success hidden" title="Add / Enable expected response zone">ADD / ENABLE ZONE</button>
+            <button id="btnRemoveResponseZone" class="btn btn-sm btn-danger hidden" title="Remove expected response zone">REMOVE ZONE</button>
+            <button id="btnDeleteResponseZone" class="btn btn-sm btn-danger" title="Disable or remove expected response zone">DISABLE / DELETE ZONE</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Bottom Utility Dock: Reaction Test Console & Spectator Visualizer -->
+  <footer class="bottom-dock" id="bottomDock">
+    <!-- Dock Collapse / Expand Toggle for Simple/Cockpit Mode -->
+    <div class="dock-collapse-bar">
+      <button id="btnToggleCockpitDock" class="btn btn-xxs btn-secondary btn-dock-toggle" title="Toggle Cockpit Telemetry Console">
+        <span class="dock-toggle-icon">▲</span> <span class="dock-toggle-text">COCKPIT CONSOLE</span>
+      </button>
+    </div>
+
+    <!-- Single-Button Hardware Simulation Console -->
+    <div class="dock-section button-test-section">
+      <div class="dock-section-header">
+        <span class="dock-title">HARDWARE INPUT TEST [EXACTLY ONE BUTTON]</span>
+        <span class="dock-hint">Arcade USB Encoder / Spacebar</span>
+      </div>
+      <div class="button-test-body">
+        <button id="btnHardwareSimulator" class="tactile-arcade-button" title="Click or Press Spacebar to test single-button reaction">
+          <div class="arcade-cap">PRESS TO FEEL</div>
+          <span class="arcade-sub">SPACEBAR</span>
+        </button>
+        <div class="reaction-readout-card">
+          <div class="readout-label">REACTION LATENCY</div>
+          <div id="reactionMetricVal" class="readout-value">READY</div>
+          <div id="reactionDetailVal" class="readout-sub">Press button during audio cue to measure response</div>
+        </div>
+        <div class="reaction-stats-card">
+          <div class="stat-line">
+            <span>PRESS COUNT:</span>
+            <span id="lblPressCount" class="stat-bold">0</span>
+          </div>
+          <div class="stat-line">
+            <span>HOLD COUNT:</span>
+            <span id="lblHoldCount" class="stat-bold">0</span>
+          </div>
+          <div class="stat-line">
+            <span>LAST HOLD:</span>
+            <span id="lblHoldDuration" class="stat-bold">0 ms</span>
+          </div>
+          <div class="stat-line">
+            <span>RESPONSE:</span>
+            <span id="lblResponseStatus" class="stat-badge badge-neutral">STANDBY</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spectator Screen Mini-Visualizer -->
+    <div class="dock-section spectator-preview-section">
+      <div class="dock-section-header">
+        <span class="dock-title">SPECTATOR DISPLAY REAL-TIME FEED</span>
+        <span id="lblSpectatorStage" class="spectator-stage-tag">STAGE 1 / 5</span>
+      </div>
+      <div class="spectator-canvas-box">
+        <canvas id="spectatorCanvas" width="460" height="90" class="spectator-canvas"></canvas>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Raw JSON Modal -->
+  <div id="jsonModal" class="modal-overlay hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">EXPORTED SCENARIO.JSON</h3>
+        <button id="btnCloseJsonModal" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="jsonPreviewArea" class="json-code-box" spellcheck="false" placeholder="Paste or edit scenario.json..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <span id="lblJsonValidStatus" class="valid-status-badge">✓ SCHEMA VALID</span>
+        <div class="modal-actions">
+          <button id="btnApplyJsonModal" class="btn btn-primary" title="Apply JSON edits directly to editor scenario">APPLY CHANGES</button>
+          <button id="btnCopyJsonModal" class="btn btn-secondary">COPY TO CLIPBOARD</button>
+          <button id="btnDownloadJsonModal" class="btn btn-secondary">DOWNLOAD FILE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toastNotification" class="toast hidden"></div>
+
+  <!-- Main ES Module Script -->
+  <script type="module" src="editor.js"></script>
+</body>
+</html>
