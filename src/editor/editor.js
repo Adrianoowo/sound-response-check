@@ -53,15 +53,6 @@ export function validateScenario(scenario) {
         errors.push(`[${sName}]: timeoutSeconds must be a positive number`);
       }
 
-      if (stage.expectedResponseWindow) {
-        const { minLatencyMs, maxLatencyMs, enabled } = stage.expectedResponseWindow;
-        if (enabled !== false && typeof minLatencyMs === 'number' && typeof maxLatencyMs === 'number') {
-          if (minLatencyMs >= maxLatencyMs) {
-            warnings.push(`[${sName}]: minLatencyMs (${minLatencyMs}) should be less than maxLatencyMs (${maxLatencyMs})`);
-          }
-        }
-      }
-
       if (!Array.isArray(stage.cues)) {
         errors.push(`[${sName}]: "cues" must be an array`);
       } else {
@@ -162,7 +153,7 @@ class SpatialScenarioEditor {
     this.selectedCueId = null;
     this.selectedTriggerZoneId = null;
     this.selectedHoldZoneId = null;
-    this.selectedZoneType = null; // 'expected' | 'custom' | 'hold' | null
+    this.selectedZoneType = null; // 'custom' | 'hold' | null
     this.viewMode = localStorage.getItem('sound_response_editor_view_mode') || 'simple';
     this.isReady = false;
 
@@ -190,7 +181,6 @@ class SpatialScenarioEditor {
     this.activeCueVoices = new Map(); // cueId -> active sound voice
     this.triggeredCuesInPlayback = new Set(); // Cues already triggered during current pass
     this.rafId = null; // Active requestAnimationFrame handle
-    this.selectedAnchorCue = null; // Associated anchor cue for response zone
 
     // Radar Interaction State
     this.radarDraggingCue = null;
@@ -258,14 +248,6 @@ class SpatialScenarioEditor {
       btnPreviewVoice: document.getElementById('btnPreviewVoice'),
       stageInstructionTextInput: document.getElementById('stageInstructionTextInput'),
       stageTimeoutInput: document.getElementById('stageTimeoutInput'),
-      stageRequireResponseInput: document.getElementById('stageRequireResponseInput'),
-      stageResponseZoneEnabledInput: document.getElementById('stageResponseZoneEnabledInput'),
-      btnStageToggleResponseZone: document.getElementById('btnStageToggleResponseZone'),
-      btnStageDisableResponseZone: document.getElementById('btnStageDisableResponseZone'),
-      btnStageEnableResponseZone: document.getElementById('btnStageEnableResponseZone'),
-      btnStageInspectResponseZone: document.getElementById('btnStageInspectResponseZone'),
-      stageMinLatencyInput: document.getElementById('stageMinLatencyInput'),
-      stageMaxLatencyInput: document.getElementById('stageMaxLatencyInput'),
       btnDuplicateStage: document.getElementById('btnDuplicateStage'),
       btnDeleteStage: document.getElementById('btnDeleteStage'),
 
@@ -400,26 +382,6 @@ class SpatialScenarioEditor {
       btnAuditionHoldZone: document.getElementById('btnAuditionHoldZone'),
       btnDeleteHoldZone: document.getElementById('btnDeleteHoldZone'),
 
-      // Expected Response Zone Form Controls
-      btnAddResponseZone: document.getElementById('btnAddResponseZone'),
-      responseZoneInspectorForm: document.getElementById('responseZoneInspectorForm'),
-      lblResponseBadge: document.getElementById('lblResponseBadge'),
-      respZoneEnabledCheckbox: document.getElementById('respZoneEnabledCheckbox'),
-      respZoneDisabledNotice: document.getElementById('respZoneDisabledNotice'),
-      respZoneStageName: document.getElementById('respZoneStageName'),
-      respZoneMinLatencyInput: document.getElementById('respZoneMinLatencyInput'),
-      respZoneMaxLatencyInput: document.getElementById('respZoneMaxLatencyInput'),
-      respZoneToleranceSlider: document.getElementById('respZoneToleranceSlider'),
-      lblRespZoneTolerance: document.getElementById('lblRespZoneTolerance'),
-      respZoneRequireCheckbox: document.getElementById('respZoneRequireCheckbox'),
-      respZoneAnchorCueInput: document.getElementById('respZoneAnchorCueInput'),
-      btnAuditionResponseZone: document.getElementById('btnAuditionResponseZone'),
-      btnToggleResponseZone: document.getElementById('btnToggleResponseZone'),
-      btnDisableResponseZone: document.getElementById('btnDisableResponseZone'),
-      btnEnableResponseZone: document.getElementById('btnEnableResponseZone'),
-      btnRemoveResponseZone: document.getElementById('btnRemoveResponseZone'),
-      btnDeleteResponseZone: document.getElementById('btnDeleteResponseZone'),
-
       // Modal & Toast
       jsonModal: document.getElementById('jsonModal'),
       btnCloseJsonModal: document.getElementById('btnCloseJsonModal'),
@@ -512,7 +474,6 @@ class SpatialScenarioEditor {
       selectedTriggerZoneId: this.selectedTriggerZoneId,
       selectedHoldZoneId: this.selectedHoldZoneId,
       selectedZoneType: this.selectedZoneType,
-      selectedAnchorCue: this.selectedAnchorCue,
       actionLabel
     };
   }
@@ -660,7 +621,6 @@ class SpatialScenarioEditor {
       this.selectedTriggerZoneId = (snapshot.selectedTriggerZoneId && stage && stage.triggerZones && stage.triggerZones.some(z => z.id === snapshot.selectedTriggerZoneId)) ? snapshot.selectedTriggerZoneId : null;
       this.selectedHoldZoneId = (snapshot.selectedHoldZoneId && stage && stage.holdZones && stage.holdZones.some(z => z.id === snapshot.selectedHoldZoneId)) ? snapshot.selectedHoldZoneId : null;
       this.selectedZoneType = snapshot.selectedZoneType ?? null;
-      this.selectedAnchorCue = snapshot.selectedAnchorCue ?? null;
 
       this.saveDraft();
       this.renderAll();
@@ -682,13 +642,6 @@ class SpatialScenarioEditor {
         this.selectTriggerZone(this.selectedTriggerZoneId);
       } else if (this.selectedHoldZoneId) {
         this.selectHoldZone(this.selectedHoldZoneId);
-      } else if (this.selectedZoneType === 'expected' || this.selectedZoneType === 'response') {
-        const stage = this.getCurrentStage();
-        if (stage) {
-          this.selectExpectedResponseZone(this.selectedAnchorCue);
-        } else {
-          this.deselectAll();
-        }
       } else {
         this.deselectAll();
       }
@@ -761,7 +714,6 @@ class SpatialScenarioEditor {
     this.selectedCueId = null;
     this.selectedTriggerZoneId = null;
     this.selectedZoneType = null;
-    this.selectedAnchorCue = null;
 
     this.renderStagesList();
     this.renderTimeline();
@@ -1110,64 +1062,6 @@ class SpatialScenarioEditor {
         this.saveDraft();
       }
     });
-    const handleStageResponseZoneToggle = (e) => {
-      this.setResponseZoneEnabled(e.target.checked, true);
-    };
-    if (this.dom.stageRequireResponseInput) {
-      this.dom.stageRequireResponseInput.addEventListener('change', handleStageResponseZoneToggle);
-    }
-    if (this.dom.stageResponseZoneEnabledInput) {
-      this.dom.stageResponseZoneEnabledInput.addEventListener('change', handleStageResponseZoneToggle);
-    }
-    if (this.dom.btnStageToggleResponseZone) {
-      this.dom.btnStageToggleResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(!this.isResponseZoneEnabled(), true);
-      });
-    }
-    if (this.dom.btnStageDisableResponseZone) {
-      this.dom.btnStageDisableResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(false, true);
-      });
-    }
-    if (this.dom.btnStageEnableResponseZone) {
-      this.dom.btnStageEnableResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(true, true);
-      });
-    }
-    if (this.dom.btnStageInspectResponseZone) {
-      this.dom.btnStageInspectResponseZone.addEventListener('click', () => {
-        this.selectExpectedResponseZone();
-      });
-    }
-    const handleStageMinLatencyChange = (e) => {
-      const stage = this.getCurrentStage();
-      if (stage) {
-        if (!stage.expectedResponseWindow) stage.expectedResponseWindow = {};
-        const val = parseInt(e.target.value) || 150;
-        stage.expectedResponseWindow.minLatencyMs = val;
-        if (this.dom.respZoneMinLatencyInput) this.dom.respZoneMinLatencyInput.value = val;
-        this.updateExpectedResponseInspector();
-        this.renderTimeline();
-        this.saveDraft();
-      }
-    };
-    this.dom.stageMinLatencyInput.addEventListener('change', handleStageMinLatencyChange);
-    this.dom.stageMinLatencyInput.addEventListener('input', handleStageMinLatencyChange);
-
-    const handleStageMaxLatencyChange = (e) => {
-      const stage = this.getCurrentStage();
-      if (stage) {
-        if (!stage.expectedResponseWindow) stage.expectedResponseWindow = {};
-        const val = parseInt(e.target.value) || 2500;
-        stage.expectedResponseWindow.maxLatencyMs = val;
-        if (this.dom.respZoneMaxLatencyInput) this.dom.respZoneMaxLatencyInput.value = val;
-        this.updateExpectedResponseInspector();
-        this.renderTimeline();
-        this.saveDraft();
-      }
-    };
-    this.dom.stageMaxLatencyInput.addEventListener('change', handleStageMaxLatencyChange);
-    this.dom.stageMaxLatencyInput.addEventListener('input', handleStageMaxLatencyChange);
 
     // Preview Voice Prompt
     this.dom.btnPreviewVoice.addEventListener('click', async () => {
@@ -1233,12 +1127,6 @@ class SpatialScenarioEditor {
         this.addCueToCurrentStage(cueType);
       });
     });
-
-    if (this.dom.btnAddResponseZone) {
-      this.dom.btnAddResponseZone.addEventListener('click', () => {
-        this.addResponseZoneToCurrentStage();
-      });
-    }
 
     // 360° Polar Radar Canvas Interactions
     this.setupRadarInteractions();
@@ -1323,9 +1211,6 @@ class SpatialScenarioEditor {
         } else if (this.selectedHoldZoneId) {
           e.preventDefault();
           this.deleteSelectedHoldZone();
-        } else if (this.selectedZoneType === 'expected') {
-          e.preventDefault();
-          this.deleteSelectedResponseZone();
         }
       } else if (isDuplicateKey) {
         if (this.selectedCueId) {
@@ -1464,21 +1349,6 @@ class SpatialScenarioEditor {
       }
     }
 
-    // Check if armed cue response window has expired (Missed / Timeout)
-    if (this.button.hasActiveExpectedCue()) {
-      if (!this.isResponseZoneEnabled(stage)) {
-        this.button.clearActiveCue();
-      } else {
-        const activeInfo = this.button.getActiveExpectedCue();
-        const elapsedMs = performance.now() - activeInfo.triggerTime;
-        const maxLat = stage.expectedResponseWindow ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-        if (elapsedMs > maxLat) {
-          this.setReactionStatus('MISSED / TIMEOUT', `No button response registered within window (${Math.round(elapsedMs)}ms > ${maxLat}ms)`);
-          this.button.clearActiveCue();
-        }
-      }
-    }
-
     // Check for custom trigger zones under playhead
     if (stage.triggerZones && Array.isArray(stage.triggerZones)) {
       stage.triggerZones.forEach(zone => {
@@ -1545,14 +1415,6 @@ class SpatialScenarioEditor {
     const voice = this.synth.playCue(cue);
     if (voice) {
       this.activeCueVoices.set(cue.id, voice);
-    }
-
-    // If cue expects response and stage response zone is enabled, arm single button reaction tester
-    const stage = this.getCurrentStage();
-    const stageRequiresResponse = stage && this.isResponseZoneEnabled(stage);
-    if (cue.expectResponse && stageRequiresResponse) {
-      this.button.setActiveCue(cue, performance.now());
-      this.setReactionStatus('ARMED', `Expecting response for: ${cue.name || cue.id}`);
     }
 
     // Flash cue block on timeline
@@ -1951,68 +1813,6 @@ class SpatialScenarioEditor {
     const maxCueLanes = Math.max(1, lanes.length);
     const baseTriggerZoneTop = Math.max(120, maxCueLanes * 54 + 14);
 
-    // Render expected response window overlay if defined & enabled (Interactive & Editable)
-    if (this.isResponseZoneEnabled(stage)) {
-      const minLat = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-      const maxLat = stage.expectedResponseWindow.maxLatencyMs !== undefined ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-      const minS = minLat / 1000;
-      const maxS = maxLat / 1000;
-
-      // Find all cues that expect response
-      const expectingCues = stage.cues ? stage.cues.filter(c => Boolean(c.expectResponse)) : [];
-      // Only render if cues expect response, or if stage has no cues at all (empty template)
-      const anchorCues = expectingCues.length > 0
-        ? expectingCues
-        : ((!stage.cues || stage.cues.length === 0) ? [{ time: 0, id: 'stage_anchor', name: 'Stage Start' }] : []);
-
-      anchorCues.forEach((anchorCue) => {
-        const anchorTime = anchorCue.time || 0;
-        const zoneStart = (anchorTime + minS) * this.zoomPxPerSec;
-        const zoneWidth = Math.max(32, (maxS - minS) * this.zoomPxPerSec);
-
-        const zoneEl = document.createElement('div');
-        zoneEl.className = 'timeline-response-zone editable';
-        zoneEl.dataset.cueId = anchorCue.id || '';
-        if (this.selectedZoneType === 'expected') {
-          if (!this.selectedAnchorCue || this.selectedAnchorCue.id === anchorCue.id) {
-            zoneEl.classList.add('selected');
-          }
-        }
-        zoneEl.style.left = `${zoneStart}px`;
-        zoneEl.style.width = `${zoneWidth}px`;
-        zoneEl.title = `Expected Response Zone [${anchorCue.name || anchorCue.id}]: ${minLat}ms - ${maxLat}ms. Drag handles or body to adjust. Click to inspect or press Delete to remove.`;
-
-        zoneEl.innerHTML = `
-          <div class="zone-handle zone-handle-left" title="Drag to adjust Min Latency (Start Window)"></div>
-          <div class="zone-content">
-            <span class="response-zone-tag">EXPECTED RESPONSE ZONE</span>
-            <span class="response-zone-timing">${minLat}ms — ${maxLat}ms</span>
-          </div>
-          <div class="zone-handle zone-handle-right" title="Drag to adjust Max Latency (End Window)"></div>
-        `;
-
-        zoneEl.addEventListener('mousedown', (e) => {
-          e.stopPropagation();
-          this.selectExpectedResponseZone(anchorCue);
-
-          if (e.target.classList.contains('zone-handle-left')) {
-            this.handleResponseZoneLeftResize(e, stage, anchorTime, anchorCue);
-          } else if (e.target.classList.contains('zone-handle-right')) {
-            this.handleResponseZoneRightResize(e, stage, anchorTime, anchorCue);
-          } else {
-            this.handleResponseZoneDrag(e, stage, anchorTime, anchorCue);
-          }
-        });
-
-        zoneEl.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.selectExpectedResponseZone(anchorCue);
-        });
-
-        tracksContainer.appendChild(zoneEl);
-      });
-    }
-
     // 3. Render Cue Blocks on Tracks
     if (stage.cues) {
       const activeLanes = [];
@@ -2298,362 +2098,8 @@ class SpatialScenarioEditor {
   }
 
   // ===================================================================
-  // Expected Response Zone & Custom Trigger Zone Handlers
+  // Custom Trigger Zone & Hold Zone Handlers
   // ===================================================================
-
-  isResponseZoneEnabled(stage = this.getCurrentStage()) {
-    if (!stage) return false;
-    if (stage.expectedResponseWindow && stage.expectedResponseWindow.enabled === false) return false;
-    if (stage.requireResponse === false) return false;
-    if (!stage.expectedResponseWindow && !stage.requireResponse) return false;
-    return true;
-  }
-
-  setResponseZoneEnabled(enabled, recordSnapshot = true) {
-    const stage = this.getCurrentStage();
-    if (!stage) return;
-
-    const boolVal = Boolean(enabled);
-    const currentEnabled = this.isResponseZoneEnabled(stage);
-    const windowEnabled = stage.expectedResponseWindow ? stage.expectedResponseWindow.enabled : undefined;
-    if (currentEnabled === boolVal && stage.requireResponse === boolVal && windowEnabled === boolVal) {
-      this.updateExpectedResponseInspector();
-      this.updateStageInspector();
-      return;
-    }
-
-    if (recordSnapshot) {
-      this.recordChange(boolVal ? 'Enable Expected Response Zone' : 'Disable Expected Response Zone');
-    }
-
-    stage.requireResponse = boolVal;
-    if (!stage.expectedResponseWindow) {
-      stage.expectedResponseWindow = { minLatencyMs: 150, maxLatencyMs: 2500, enabled: boolVal };
-    } else {
-      stage.expectedResponseWindow.enabled = boolVal;
-    }
-
-    if (boolVal && stage.cues && stage.cues.length > 0) {
-      const hasAnyExpecting = stage.cues.some(c => c.expectResponse);
-      if (!hasAnyExpecting) {
-        const selected = this.getSelectedCue();
-        if (selected) {
-          selected.expectResponse = true;
-        } else {
-          stage.cues[0].expectResponse = true;
-        }
-      }
-    }
-
-    if (!boolVal && this.button) {
-      this.button.clearActiveCue();
-    }
-
-    this.updateExpectedResponseInspector();
-    this.updateStageInspector();
-    this.renderTimeline();
-    this.renderStagesList();
-    this.saveDraft();
-    this.showToast(boolVal ? 'Expected Response Zone enabled' : 'Expected Response Zone disabled');
-  }
-
-  selectExpectedResponseZone(anchorCue = null) {
-    this.selectedCueId = null;
-    this.selectedTriggerZoneId = null;
-    this.selectedHoldZoneId = null;
-    this.selectedZoneType = 'expected';
-    this.selectedAnchorCue = anchorCue;
-
-    document.querySelectorAll('.cue-block').forEach(b => b.classList.remove('selected'));
-    document.querySelectorAll('.timeline-custom-trigger-zone').forEach(z => z.classList.remove('selected'));
-    document.querySelectorAll('.timeline-hold-zone').forEach(hz => hz.classList.remove('selected'));
-    document.querySelectorAll('.timeline-response-zone').forEach(rz => rz.classList.add('selected'));
-
-    if (this.dom.cueInspectorForm) this.dom.cueInspectorForm.classList.add('hidden');
-    if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
-    if (this.dom.holdZoneInspectorForm) this.dom.holdZoneInspectorForm.classList.add('hidden');
-    if (this.dom.noCueSelectedNotice) this.dom.noCueSelectedNotice.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.remove('hidden');
-
-    this.updateExpectedResponseInspector();
-  }
-
-  updateExpectedResponseInspector() {
-    const stage = this.getCurrentStage();
-    if (!stage) return;
-    if (!stage.expectedResponseWindow) {
-      stage.expectedResponseWindow = { minLatencyMs: 150, maxLatencyMs: 2500, enabled: stage.requireResponse !== false };
-    }
-
-    const isZoneEnabled = this.isResponseZoneEnabled(stage);
-    const minLat = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-    const maxLat = stage.expectedResponseWindow.maxLatencyMs !== undefined ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-    const tol = Math.max(50, maxLat - minLat);
-
-    if (this.dom.respZoneStageName) {
-      this.dom.respZoneStageName.value = `${stage.name || stage.id} (${stage.id})`;
-    }
-    if (this.dom.respZoneMinLatencyInput) {
-      this.dom.respZoneMinLatencyInput.value = minLat;
-    }
-    if (this.dom.respZoneMaxLatencyInput) {
-      this.dom.respZoneMaxLatencyInput.value = maxLat;
-    }
-    if (this.dom.respZoneToleranceSlider) {
-      this.dom.respZoneToleranceSlider.value = tol;
-    }
-    if (this.dom.lblRespZoneTolerance) {
-      this.dom.lblRespZoneTolerance.textContent = `${tol} ms`;
-    }
-    if (this.dom.respZoneEnabledCheckbox) {
-      this.dom.respZoneEnabledCheckbox.checked = isZoneEnabled;
-    }
-    if (this.dom.respZoneRequireCheckbox) {
-      this.dom.respZoneRequireCheckbox.checked = isZoneEnabled;
-    }
-    if (this.dom.lblResponseBadge) {
-      this.dom.lblResponseBadge.textContent = isZoneEnabled ? 'WINDOW' : 'DISABLED';
-      this.dom.lblResponseBadge.className = isZoneEnabled ? 'cue-type-badge response-badge' : 'cue-type-badge badge-disabled';
-    }
-    if (this.dom.respZoneDisabledNotice) {
-      this.dom.respZoneDisabledNotice.classList.toggle('hidden', isZoneEnabled);
-    }
-    if (this.dom.btnToggleResponseZone) {
-      this.dom.btnToggleResponseZone.textContent = isZoneEnabled ? 'DISABLE ZONE' : 'ADD / ENABLE ZONE';
-      this.dom.btnToggleResponseZone.className = isZoneEnabled ? 'btn btn-sm btn-danger' : 'btn btn-sm btn-success';
-    }
-    if (this.dom.btnDisableResponseZone) {
-      this.dom.btnDisableResponseZone.classList.toggle('hidden', !isZoneEnabled);
-    }
-    if (this.dom.btnRemoveResponseZone) {
-      this.dom.btnRemoveResponseZone.classList.toggle('hidden', !isZoneEnabled);
-    }
-    if (this.dom.btnEnableResponseZone) {
-      this.dom.btnEnableResponseZone.classList.toggle('hidden', isZoneEnabled);
-    }
-    if (this.dom.btnDeleteResponseZone) {
-      this.dom.btnDeleteResponseZone.textContent = isZoneEnabled ? 'DISABLE / DELETE ZONE' : 'ADD / ENABLE ZONE';
-      this.dom.btnDeleteResponseZone.className = isZoneEnabled ? 'btn btn-sm btn-danger' : 'btn btn-sm btn-success';
-    }
-    if (this.dom.btnAuditionResponseZone) {
-      this.dom.btnAuditionResponseZone.disabled = !isZoneEnabled;
-    }
-    if (this.dom.respZoneAnchorCueInput) {
-      const anchor = this.selectedAnchorCue || (stage.cues && stage.cues.find(c => c.expectResponse));
-      this.dom.respZoneAnchorCueInput.value = anchor ? `${anchor.name || 'Cue'} [${anchor.id}] (${anchor.time}s)` : 'All Expected Cues / Stage Start';
-    }
-
-    if (this.dom.cueSelectionSummary && this.selectedZoneType === 'expected') {
-      if (!isZoneEnabled) {
-        this.dom.cueSelectionSummary.innerHTML = `<strong>EXPECTED RESPONSE ZONE</strong> · <span style="color:#ef4444; font-weight:700;">[DISABLED]</span> · Reaction evaluation inactive for this stage`;
-      } else {
-        this.dom.cueSelectionSummary.innerHTML = `<strong>EXPECTED RESPONSE ZONE</strong> · Min Latency: ${minLat}ms · Max Latency: ${maxLat}ms · Tolerance: ${tol}ms`;
-      }
-    }
-  }
-
-  handleResponseZoneLeftResize(e, stage, anchorTime) {
-    const startX = e ? e.clientX : 0;
-    const initialMin = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-    const maxLat = stage.expectedResponseWindow.maxLatencyMs !== undefined ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-    const snapshot = this._createSnapshot('Resize Expected Response Window');
-
-    const onMove = (moveEvt) => {
-      const deltaX = moveEvt.clientX - startX;
-      const deltaMs = (deltaX / this.zoomPxPerSec) * 1000;
-      let newMin = Math.round((initialMin + deltaMs) / 25) * 25;
-      newMin = Math.max(50, Math.min(maxLat - 50, newMin));
-
-      stage.expectedResponseWindow.minLatencyMs = newMin;
-      if (this.dom.stageMinLatencyInput) this.dom.stageMinLatencyInput.value = newMin;
-      if (this.dom.respZoneMinLatencyInput) this.dom.respZoneMinLatencyInput.value = newMin;
-
-      const minS = newMin / 1000;
-      const maxS = maxLat / 1000;
-      const zoneStart = (anchorTime + minS) * this.zoomPxPerSec;
-      const zoneWidth = Math.max(30, (maxS - minS) * this.zoomPxPerSec);
-
-      const zoneEl = document.querySelector('.timeline-response-zone');
-      if (zoneEl) {
-        zoneEl.style.left = `${zoneStart}px`;
-        zoneEl.style.width = `${zoneWidth}px`;
-        const timingEl = zoneEl.querySelector('.response-zone-timing');
-        if (timingEl) timingEl.textContent = `${newMin}ms — ${maxLat}ms`;
-      }
-      this.updateExpectedResponseInspector();
-    };
-
-    const onUp = () => {
-      if (stage.expectedResponseWindow.minLatencyMs !== initialMin) {
-        this._pushSnapshotToUndo(snapshot);
-      }
-      this.saveDraft();
-      this.updateExpectedResponseInspector();
-      this.renderTimeline();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }
-
-  handleResponseZoneRightResize(e, stage, anchorTime) {
-    const startX = e ? e.clientX : 0;
-    const minLat = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-    const initialMax = stage.expectedResponseWindow.maxLatencyMs !== undefined ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-    const snapshot = this._createSnapshot('Resize Expected Response Window');
-
-    const onMove = (moveEvt) => {
-      const deltaX = moveEvt.clientX - startX;
-      const deltaMs = (deltaX / this.zoomPxPerSec) * 1000;
-      let newMax = Math.round((initialMax + deltaMs) / 50) * 50;
-      newMax = Math.max(minLat + 50, Math.min(10000, newMax));
-
-      stage.expectedResponseWindow.maxLatencyMs = newMax;
-      if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.value = newMax;
-      if (this.dom.respZoneMaxLatencyInput) this.dom.respZoneMaxLatencyInput.value = newMax;
-
-      const minS = minLat / 1000;
-      const maxS = newMax / 1000;
-      const zoneWidth = Math.max(30, (maxS - minS) * this.zoomPxPerSec);
-
-      const zoneEl = document.querySelector('.timeline-response-zone');
-      if (zoneEl) {
-        zoneEl.style.width = `${zoneWidth}px`;
-        const timingEl = zoneEl.querySelector('.response-zone-timing');
-        if (timingEl) timingEl.textContent = `${minLat}ms — ${newMax}ms`;
-      }
-      this.updateExpectedResponseInspector();
-    };
-
-    const onUp = () => {
-      if (stage.expectedResponseWindow.maxLatencyMs !== initialMax) {
-        this._pushSnapshotToUndo(snapshot);
-      }
-      this.saveDraft();
-      this.updateExpectedResponseInspector();
-      this.renderTimeline();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }
-
-  handleResponseZoneDrag(e, stage, anchorTime) {
-    const startX = e ? e.clientX : 0;
-    const initialMin = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-    const initialMax = stage.expectedResponseWindow.maxLatencyMs !== undefined ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-    const windowSpan = initialMax - initialMin;
-    const snapshot = this._createSnapshot('Move Expected Response Window');
-
-    const onMove = (moveEvt) => {
-      const deltaX = moveEvt.clientX - startX;
-      const deltaMs = (deltaX / this.zoomPxPerSec) * 1000;
-      let newMin = Math.round((initialMin + deltaMs) / 25) * 25;
-      newMin = Math.max(50, Math.min(10000 - windowSpan, newMin));
-      let newMax = newMin + windowSpan;
-
-      stage.expectedResponseWindow.minLatencyMs = newMin;
-      stage.expectedResponseWindow.maxLatencyMs = newMax;
-      if (this.dom.stageMinLatencyInput) this.dom.stageMinLatencyInput.value = newMin;
-      if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.value = newMax;
-      if (this.dom.respZoneMinLatencyInput) this.dom.respZoneMinLatencyInput.value = newMin;
-      if (this.dom.respZoneMaxLatencyInput) this.dom.respZoneMaxLatencyInput.value = newMax;
-
-      const minS = newMin / 1000;
-      const maxS = newMax / 1000;
-      const zoneStart = (anchorTime + minS) * this.zoomPxPerSec;
-      const zoneWidth = Math.max(30, (maxS - minS) * this.zoomPxPerSec);
-
-      const zoneEl = document.querySelector('.timeline-response-zone');
-      if (zoneEl) {
-        zoneEl.style.left = `${zoneStart}px`;
-        zoneEl.style.width = `${zoneWidth}px`;
-        const timingEl = zoneEl.querySelector('.response-zone-timing');
-        if (timingEl) timingEl.textContent = `${newMin}ms — ${newMax}ms`;
-      }
-      this.updateExpectedResponseInspector();
-    };
-
-    const onUp = () => {
-      if (stage.expectedResponseWindow.minLatencyMs !== initialMin || stage.expectedResponseWindow.maxLatencyMs !== initialMax) {
-        this._pushSnapshotToUndo(snapshot);
-      }
-      this.saveDraft();
-      this.updateExpectedResponseInspector();
-      this.renderTimeline();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }
-
-  addResponseZoneToCurrentStage() {
-    const stage = this.getCurrentStage();
-    if (!stage) return;
-
-    this.recordChange('Enable Expected Response Zone');
-
-    stage.requireResponse = true;
-    if (!stage.expectedResponseWindow) {
-      stage.expectedResponseWindow = { minLatencyMs: 150, maxLatencyMs: 2500, enabled: true };
-    } else {
-      stage.expectedResponseWindow.enabled = true;
-    }
-
-    let targetAnchorCue = null;
-    const selectedCue = this.getSelectedCue();
-    if (selectedCue) {
-      selectedCue.expectResponse = true;
-      targetAnchorCue = selectedCue;
-    } else if (stage.cues && stage.cues.length > 0) {
-      const existing = stage.cues.find(c => c.expectResponse);
-      if (existing) {
-        targetAnchorCue = existing;
-      } else {
-        stage.cues[0].expectResponse = true;
-        targetAnchorCue = stage.cues[0];
-      }
-    }
-
-    if (this.dom.stageRequireResponseInput) this.dom.stageRequireResponseInput.checked = true;
-    if (this.dom.stageMinLatencyInput) this.dom.stageMinLatencyInput.disabled = false;
-    if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.disabled = false;
-    if (this.dom.respZoneRequireCheckbox) this.dom.respZoneRequireCheckbox.checked = true;
-    if (this.dom.respZoneEnabledCheckbox) this.dom.respZoneEnabledCheckbox.checked = true;
-
-    this.renderTimeline();
-    this.renderStagesList();
-    this.updateStageInspector();
-    this.saveDraft();
-
-    if (targetAnchorCue) {
-      this.selectExpectedResponseZone(targetAnchorCue);
-    } else {
-      this.selectExpectedResponseZone();
-    }
-
-    this.showToast('Enabled Expected Response Zone.');
-  }
-
-  deleteSelectedResponseZone() {
-    const stage = this.getCurrentStage();
-    if (!stage) return;
-    this.recordChange('Delete Expected Response Zone');
-    if (this.selectedAnchorCue && stage.cues && stage.cues.some(c => c.id === this.selectedAnchorCue.id)) {
-      const cue = stage.cues.find(c => c.id === this.selectedAnchorCue.id);
-      if (cue) cue.expectResponse = false;
-    } else if (stage.cues) {
-      stage.cues.forEach(c => { c.expectResponse = false; });
-    }
-    this.setResponseZoneEnabled(false, false);
-    this.deselectAll();
-  }
 
   addTriggerZoneToCurrentStage() {
     const stage = this.getCurrentStage();
@@ -2690,16 +2136,13 @@ class SpatialScenarioEditor {
     this.selectedCueId = null;
     this.selectedHoldZoneId = null;
     this.selectedZoneType = 'custom';
-    this.selectedAnchorCue = null;
 
     document.querySelectorAll('.cue-block').forEach(b => b.classList.remove('selected'));
-    document.querySelectorAll('.timeline-response-zone').forEach(rz => rz.classList.remove('selected'));
     document.querySelectorAll('.timeline-hold-zone').forEach(hz => hz.classList.remove('selected'));
     document.querySelectorAll('.timeline-custom-trigger-zone').forEach(z => {
       z.classList.toggle('selected', z.dataset.zoneId === zoneId);
     });
 
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.holdZoneInspectorForm) this.dom.holdZoneInspectorForm.classList.add('hidden');
     this.updateTriggerZoneInspector();
   }
@@ -2713,7 +2156,6 @@ class SpatialScenarioEditor {
 
     if (this.dom.noCueSelectedNotice) this.dom.noCueSelectedNotice.classList.add('hidden');
     if (this.dom.cueInspectorForm) this.dom.cueInspectorForm.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.remove('hidden');
 
     this.dom.zoneNameInput.value = zone.name || '';
@@ -2786,17 +2228,14 @@ class SpatialScenarioEditor {
     this.selectedTriggerZoneId = null;
     this.selectedHoldZoneId = null;
     this.selectedZoneType = null;
-    this.selectedAnchorCue = null;
 
     document.querySelectorAll('.cue-block').forEach(b => b.classList.remove('selected'));
-    document.querySelectorAll('.timeline-response-zone').forEach(rz => rz.classList.remove('selected'));
     document.querySelectorAll('.timeline-custom-trigger-zone').forEach(z => z.classList.remove('selected'));
     document.querySelectorAll('.timeline-hold-zone').forEach(z => z.classList.remove('selected'));
 
     if (this.dom.cueInspectorForm) this.dom.cueInspectorForm.classList.add('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
     if (this.dom.holdZoneInspectorForm) this.dom.holdZoneInspectorForm.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.noCueSelectedNotice) this.dom.noCueSelectedNotice.classList.remove('hidden');
 
     if (this.dom.cueSelectionSummary) {
@@ -2944,17 +2383,14 @@ class SpatialScenarioEditor {
     this.selectedTriggerZoneId = null;
     this.selectedCueId = null;
     this.selectedZoneType = 'hold';
-    this.selectedAnchorCue = null;
 
     document.querySelectorAll('.cue-block').forEach(b => b.classList.remove('selected'));
-    document.querySelectorAll('.timeline-response-zone').forEach(rz => rz.classList.remove('selected'));
     document.querySelectorAll('.timeline-custom-trigger-zone').forEach(z => z.classList.remove('selected'));
     document.querySelectorAll('.timeline-hold-zone').forEach(z => {
       z.classList.toggle('selected', z.dataset.zoneId === zoneId);
     });
 
     if (this.dom.cueInspectorForm) this.dom.cueInspectorForm.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
     this.updateHoldZoneInspector();
   }
@@ -2968,7 +2404,6 @@ class SpatialScenarioEditor {
 
     if (this.dom.noCueSelectedNotice) this.dom.noCueSelectedNotice.classList.add('hidden');
     if (this.dom.cueInspectorForm) this.dom.cueInspectorForm.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
     if (this.dom.holdZoneInspectorForm) this.dom.holdZoneInspectorForm.classList.remove('hidden');
 
@@ -3226,7 +2661,6 @@ class SpatialScenarioEditor {
       item.dataset.stageIndex = idx;
 
       const cueCount = stage.cues ? stage.cues.length : 0;
-      const hasResponse = stage.requireResponse;
 
       item.innerHTML = `
         <div class="stage-item-header">
@@ -3236,7 +2670,6 @@ class SpatialScenarioEditor {
         <div class="stage-item-meta">
           <span class="badge-tag">${stage.timeoutSeconds || 15}s</span>
           <span class="badge-tag">${cueCount} cues</span>
-          ${hasResponse ? '<span class="badge-tag has-response">ONE BUTTON</span>' : ''}
         </div>
       `;
 
@@ -3257,16 +2690,11 @@ class SpatialScenarioEditor {
     this.selectedCueId = null;
     this.selectedTriggerZoneId = null;
     this.selectedHoldZoneId = null;
-    this.selectedAnchorCue = null;
+    this.selectedZoneType = null;
     this.renderStagesList();
     this.renderTimeline();
     this.drawRadar();
-    if (this.selectedZoneType === 'expected') {
-      this.updateExpectedResponseInspector();
-    } else {
-      this.selectedZoneType = null;
-      this.updateCueInspector();
-    }
+    this.updateCueInspector();
   }
 
   addNewStage() {
@@ -3276,10 +2704,8 @@ class SpatialScenarioEditor {
       id: `stage_0${nextIdx}_sequence`,
       name: `Phase ${nextIdx}: Sequence Anomaly`,
       instructionVoice: '',
-      instructionText: 'Remain focused. Press button immediately upon signal detection.',
+      instructionText: 'Remain focused. Press button upon trigger detection.',
       timeoutSeconds: 15.0,
-      requireResponse: true,
-      expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2500 },
       cues: [
         {
           id: `cue_${nextIdx}01`,
@@ -3291,8 +2717,7 @@ class SpatialScenarioEditor {
           azimuth: 0,
           elevation: 0,
           distance: 1.0,
-          gain: 0.75,
-          expectResponse: true
+          gain: 0.75
         }
       ]
     };
@@ -3352,35 +2777,6 @@ class SpatialScenarioEditor {
     this.dom.stageInstructionTextInput.value = stage.instructionText || '';
     this.dom.stageTimeoutInput.value = stage.timeoutSeconds || 15;
 
-    const isZoneEnabled = this.isResponseZoneEnabled(stage);
-    if (this.dom.stageRequireResponseInput) {
-      this.dom.stageRequireResponseInput.checked = isZoneEnabled;
-    }
-    if (this.dom.stageResponseZoneEnabledInput) {
-      this.dom.stageResponseZoneEnabledInput.checked = isZoneEnabled;
-    }
-    if (this.dom.btnStageToggleResponseZone) {
-      this.dom.btnStageToggleResponseZone.textContent = isZoneEnabled ? 'DISABLE ZONE' : 'ADD / ENABLE ZONE';
-      this.dom.btnStageToggleResponseZone.className = isZoneEnabled ? 'btn btn-xxs btn-danger full-width' : 'btn btn-xxs btn-success full-width';
-    }
-    if (this.dom.btnStageDisableResponseZone) {
-      this.dom.btnStageDisableResponseZone.classList.toggle('hidden', !isZoneEnabled);
-    }
-    if (this.dom.btnStageEnableResponseZone) {
-      this.dom.btnStageEnableResponseZone.classList.toggle('hidden', isZoneEnabled);
-    }
-
-    const minLat = stage.expectedResponseWindow ? stage.expectedResponseWindow.minLatencyMs : 150;
-    const maxLat = stage.expectedResponseWindow ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-    if (this.dom.stageMinLatencyInput) {
-      this.dom.stageMinLatencyInput.value = minLat;
-      this.dom.stageMinLatencyInput.disabled = !isZoneEnabled;
-    }
-    if (this.dom.stageMaxLatencyInput) {
-      this.dom.stageMaxLatencyInput.value = maxLat;
-      this.dom.stageMaxLatencyInput.disabled = !isZoneEnabled;
-    }
-
     this.dom.lblSpectatorStage.textContent = `STAGE ${this.currentStageIndex + 1} / ${this.scenario.stages.length}`;
   }
 
@@ -3399,19 +2795,16 @@ class SpatialScenarioEditor {
     this.selectedTriggerZoneId = null;
     this.selectedHoldZoneId = null;
     this.selectedZoneType = null;
-    this.selectedAnchorCue = null;
 
     // Highlight timeline block
     document.querySelectorAll('.cue-block').forEach(b => {
       b.classList.toggle('selected', b.dataset.cueId === cueId);
     });
-    document.querySelectorAll('.timeline-response-zone').forEach(rz => rz.classList.remove('selected'));
     document.querySelectorAll('.timeline-custom-trigger-zone').forEach(z => z.classList.remove('selected'));
     document.querySelectorAll('.timeline-hold-zone').forEach(hz => hz.classList.remove('selected'));
 
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
     if (this.dom.holdZoneInspectorForm) this.dom.holdZoneInspectorForm.classList.add('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
 
     this.updateCueInspector();
     this.drawRadar();
@@ -3433,8 +2826,7 @@ class SpatialScenarioEditor {
       azimuth: 0,
       elevation: 0,
       distance: 1.0,
-      gain: 0.75,
-      expectResponse: this.isResponseZoneEnabled(stage) && type === 'sine'
+      gain: 0.75
     };
 
     if (type === 'sine') {
@@ -3460,7 +2852,6 @@ class SpatialScenarioEditor {
       newCue.targetStageId = this.getNextStageId();
       newCue.triggerCondition = 'immediate';
       newCue.triggerAction = 'jump_stage';
-      newCue.expectResponse = false;
     }
 
     stage.cues.push(newCue);
@@ -3514,7 +2905,7 @@ class SpatialScenarioEditor {
 
     if (!cue) {
       form.classList.add('hidden');
-      if (this.selectedZoneType !== 'expected' && this.selectedZoneType !== 'custom') {
+      if (this.selectedZoneType !== 'custom' && this.selectedZoneType !== 'hold') {
         noSelection.classList.remove('hidden');
         this.dom.cueSelectionSummary.innerHTML = '<span class="dim">No cue selected. Click a cue block to edit.</span>';
       }
@@ -3523,7 +2914,6 @@ class SpatialScenarioEditor {
 
     noSelection.classList.add('hidden');
     form.classList.remove('hidden');
-    if (this.dom.responseZoneInspectorForm) this.dom.responseZoneInspectorForm.classList.add('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
 
     this.dom.cueSelectionSummary.innerHTML = `<strong>${cue.name || cue.id}</strong> [${cue.type.toUpperCase()}] · Start: ${cue.time}s · Duration: ${cue.duration}s · Azimuth: ${cue.azimuth}°`;
@@ -3591,7 +2981,6 @@ class SpatialScenarioEditor {
     this.dom.cueDistanceInput.value = cue.distance !== undefined ? cue.distance : 1.0;
     this.dom.cueGainSlider.value = cue.gain !== undefined ? cue.gain : 0.75;
     this.dom.lblCueGain.textContent = `${Math.round((cue.gain || 0.75) * 100)}%`;
-    this.dom.cueExpectResponseCheckbox.checked = Boolean(cue.expectResponse);
 
     this.updateSimpleDirectionHighlight(cue.azimuth);
   }
@@ -3610,7 +2999,6 @@ class SpatialScenarioEditor {
           cue.targetStageId = cue.targetStageId || this.getNextStageId();
           cue.triggerCondition = cue.triggerCondition || 'immediate';
           cue.triggerAction = cue.triggerAction || 'jump_stage';
-          cue.expectResponse = false;
         } else if (cue.type === 'sine' && !cue.frequency) {
           cue.frequency = 1000;
         }
@@ -4000,41 +3388,6 @@ class SpatialScenarioEditor {
         this.saveDraft();
       }
     });
-    this.dom.cueExpectResponseCheckbox.addEventListener('change', (e) => {
-      const cue = this.getSelectedCue();
-      const stage = this.getCurrentStage();
-      if (cue) {
-        const isChecked = e.target.checked;
-        this.recordChange(isChecked ? 'Enable Cue Expected Response' : 'Disable Cue Expected Response');
-        cue.expectResponse = isChecked;
-
-        if (isChecked && stage) {
-          stage.requireResponse = true;
-          if (stage.expectedResponseWindow) {
-            stage.expectedResponseWindow.enabled = true;
-          } else {
-            stage.expectedResponseWindow = { minLatencyMs: 150, maxLatencyMs: 2500, enabled: true };
-          }
-          if (this.dom.stageRequireResponseInput) this.dom.stageRequireResponseInput.checked = true;
-          if (this.dom.stageResponseZoneEnabledInput) this.dom.stageResponseZoneEnabledInput.checked = true;
-          if (this.dom.respZoneRequireCheckbox) this.dom.respZoneRequireCheckbox.checked = true;
-          if (this.dom.respZoneEnabledCheckbox) this.dom.respZoneEnabledCheckbox.checked = true;
-          if (this.dom.stageMinLatencyInput) this.dom.stageMinLatencyInput.disabled = false;
-          if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.disabled = false;
-        } else if (!isChecked && stage) {
-          if (this.selectedZoneType === 'expected' && this.selectedAnchorCue && this.selectedAnchorCue.id === cue.id) {
-            this.selectedAnchorCue = null;
-          }
-        }
-
-        this.updateStageInspector();
-        this.updateExpectedResponseInspector();
-        this.renderTimeline();
-        this.renderStagesList();
-        this.saveDraft();
-      }
-    });
-
     // Inspector Action Buttons
     this.dom.btnAuditionCue.addEventListener('click', async () => {
       await this.am.ensureRunning();
@@ -4049,112 +3402,6 @@ class SpatialScenarioEditor {
     this.dom.btnDeleteCue.addEventListener('click', () => {
       this.deleteSelectedCue();
     });
-
-    // Expected Response Zone Inspector Bindings
-    if (this.dom.respZoneMinLatencyInput) {
-      const handleRespMinChange = (e) => {
-        const stage = this.getCurrentStage();
-        if (stage) {
-          if (!stage.expectedResponseWindow) stage.expectedResponseWindow = {};
-          const minLat = Math.max(50, parseInt(e.target.value) || 150);
-          stage.expectedResponseWindow.minLatencyMs = minLat;
-          if (this.dom.stageMinLatencyInput) this.dom.stageMinLatencyInput.value = minLat;
-          this.updateExpectedResponseInspector();
-          this.renderTimeline();
-          this.saveDraft();
-        }
-      };
-      this.dom.respZoneMinLatencyInput.addEventListener('change', handleRespMinChange);
-      this.dom.respZoneMinLatencyInput.addEventListener('input', handleRespMinChange);
-    }
-    if (this.dom.respZoneMaxLatencyInput) {
-      const handleRespMaxChange = (e) => {
-        const stage = this.getCurrentStage();
-        if (stage) {
-          if (!stage.expectedResponseWindow) stage.expectedResponseWindow = {};
-          const maxLat = Math.max(100, parseInt(e.target.value) || 2500);
-          stage.expectedResponseWindow.maxLatencyMs = maxLat;
-          if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.value = maxLat;
-          this.updateExpectedResponseInspector();
-          this.renderTimeline();
-          this.saveDraft();
-        }
-      };
-      this.dom.respZoneMaxLatencyInput.addEventListener('change', handleRespMaxChange);
-      this.dom.respZoneMaxLatencyInput.addEventListener('input', handleRespMaxChange);
-    }
-    if (this.dom.respZoneToleranceSlider) {
-      this.dom.respZoneToleranceSlider.addEventListener('input', (e) => {
-        const stage = this.getCurrentStage();
-        if (stage && stage.expectedResponseWindow) {
-          const minLat = stage.expectedResponseWindow.minLatencyMs !== undefined ? stage.expectedResponseWindow.minLatencyMs : 150;
-          const tol = parseInt(e.target.value) || 2350;
-          const maxLat = minLat + tol;
-          stage.expectedResponseWindow.maxLatencyMs = maxLat;
-          if (this.dom.stageMaxLatencyInput) this.dom.stageMaxLatencyInput.value = maxLat;
-          if (this.dom.respZoneMaxLatencyInput) this.dom.respZoneMaxLatencyInput.value = maxLat;
-          if (this.dom.lblRespZoneTolerance) this.dom.lblRespZoneTolerance.textContent = `${tol} ms`;
-          this.renderTimeline();
-          this.saveDraft();
-        }
-      });
-    }
-    const handleRespZoneToggleChange = (e) => {
-      this.setResponseZoneEnabled(e.target.checked, true);
-    };
-    if (this.dom.respZoneRequireCheckbox) {
-      this.dom.respZoneRequireCheckbox.addEventListener('change', handleRespZoneToggleChange);
-    }
-    if (this.dom.respZoneEnabledCheckbox) {
-      this.dom.respZoneEnabledCheckbox.addEventListener('change', handleRespZoneToggleChange);
-    }
-    if (this.dom.btnToggleResponseZone) {
-      this.dom.btnToggleResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(!this.isResponseZoneEnabled(), true);
-      });
-    }
-    if (this.dom.btnDisableResponseZone) {
-      this.dom.btnDisableResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(false, true);
-      });
-    }
-    if (this.dom.btnRemoveResponseZone) {
-      this.dom.btnRemoveResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(false, true);
-      });
-    }
-    if (this.dom.btnDeleteResponseZone) {
-      this.dom.btnDeleteResponseZone.addEventListener('click', () => {
-        if (this.isResponseZoneEnabled()) {
-          this.deleteSelectedResponseZone();
-        } else {
-          this.setResponseZoneEnabled(true, true);
-        }
-      });
-    }
-    if (this.dom.btnEnableResponseZone) {
-      this.dom.btnEnableResponseZone.addEventListener('click', () => {
-        this.setResponseZoneEnabled(true, true);
-      });
-    }
-    if (this.dom.btnAuditionResponseZone) {
-      this.dom.btnAuditionResponseZone.addEventListener('click', async () => {
-        const stage = this.getCurrentStage();
-        if (stage && stage.expectedResponseWindow) {
-          await this.am.ensureRunning();
-          this.synth.playSine({ frequency: 880, duration: 0.1, gain: 0.3 });
-          const minDelay = (stage.expectedResponseWindow.minLatencyMs || 150) / 1000;
-          const maxDelay = (stage.expectedResponseWindow.maxLatencyMs || 2500) / 1000;
-          setTimeout(() => {
-            this.synth.playSine({ frequency: 1760, duration: 0.08, gain: 0.4 });
-          }, minDelay * 1000);
-          setTimeout(() => {
-            this.synth.playSine({ frequency: 440, duration: 0.15, gain: 0.3 });
-          }, maxDelay * 1000);
-          this.showToast(`Auditioning response window (${stage.expectedResponseWindow.minLatencyMs}ms - ${stage.expectedResponseWindow.maxLatencyMs}ms)`);
-        }
-      });
-    }
   }
 
   // ===================================================================
@@ -4268,37 +3515,13 @@ class SpatialScenarioEditor {
         }
       }
 
-      if (!this.isResponseZoneEnabled(stage)) {
-        if (event.latency !== null) {
-          const ms = Math.round(event.latency);
-          this.dom.reactionMetricVal.textContent = `${ms} ms`;
-          this.setReactionStatus('LOGGED (ZONE DISABLED)', `Prompt reaction registered (${ms}ms) — response requirement disabled`);
-        } else {
-          this.dom.reactionMetricVal.textContent = 'OPTIONAL PRESS';
-          this.setReactionStatus('PRESS (NO PENALTY)', 'Button pressed — response zone is disabled for this stage');
-        }
-        return;
-      }
-
       if (event.latency !== null) {
         const ms = Math.round(event.latency);
         this.dom.reactionMetricVal.textContent = `${ms} ms`;
-
-        // Check if within stage expected window
-        const minLat = stage && stage.expectedResponseWindow ? stage.expectedResponseWindow.minLatencyMs : 150;
-        const maxLat = stage && stage.expectedResponseWindow ? stage.expectedResponseWindow.maxLatencyMs : 2500;
-
-        if (ms >= minLat && ms <= maxLat) {
-          this.setReactionStatus('VALID PASS', `Prompt reaction registered (${ms}ms)`);
-        } else if (ms < minLat) {
-          this.setReactionStatus('ANTICIPATION / EARLY', `Pressed too fast (${ms}ms < ${minLat}ms)`);
-        } else {
-          this.setReactionStatus('SLUGGISH / LATE', `Reaction delayed (${ms}ms > ${maxLat}ms)`);
-        }
+        this.setReactionStatus('TRIGGER PASS', `Trigger reaction registered (${ms}ms)`);
       } else {
-        // Unprompted / Panic press without active sound trigger
-        this.dom.reactionMetricVal.textContent = 'PANIC / FALSE';
-        this.setReactionStatus('FALSE ALARM', 'Pressed with no active acoustic cue');
+        this.dom.reactionMetricVal.textContent = 'PRESSED';
+        this.setReactionStatus('NO TRIGGER', 'Pressed outside any active trigger or zone');
       }
     });
 
@@ -4515,7 +3738,6 @@ class SpatialScenarioEditor {
     this.selectedCueId = null;
     this.selectedTriggerZoneId = null;
     this.selectedZoneType = null;
-    this.selectedAnchorCue = null;
     this.saveDraft();
     this.renderAll();
     this.showToast(`Loaded preset: ${preset.title}`);
@@ -4534,8 +3756,6 @@ class SpatialScenarioEditor {
             instructionVoice: '',
             instructionText: 'Press button when you detect tone.',
             timeoutSeconds: 15.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2500 },
             cues: []
           }
         ]
@@ -4553,8 +3773,6 @@ class SpatialScenarioEditor {
             instructionVoice: 'assets/audio/voice/voice_calib_01.mp3',
             instructionText: 'Baseline Calibration. Press the button immediately whenever you perceive a diagnostic tone.',
             timeoutSeconds: 16.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2200 },
             cues: [
               { id: 'cue_101', name: '1000Hz Center Beep', time: 2.5, type: 'sine', frequency: 1000, duration: 0.8, azimuth: 0, elevation: 0, distance: 1.2, gain: 0.75, expectResponse: true },
               { id: 'cue_102', name: '4000Hz Right Beep', time: 6.8, type: 'sine', frequency: 4000, duration: 0.7, azimuth: 90, elevation: 0, distance: 1.0, gain: 0.7, expectResponse: true },
@@ -4576,8 +3794,6 @@ class SpatialScenarioEditor {
             instructionVoice: 'assets/audio/voice/voice_stage_02.mp3',
             instructionText: 'Frequency shift sequence. Notice acoustic reflections. Maintain focus.',
             timeoutSeconds: 18.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2500 },
             cues: [
               { id: 'cue_201', name: '250Hz Clinical Tone (Left Rear)', time: 2.0, type: 'sine', frequency: 250, duration: 1.2, azimuth: -135, elevation: -10, distance: 1.5, gain: 0.85, expectResponse: true },
               { id: 'cue_202', name: 'Shepard Glissando (Ascending Behind)', time: 6.5, type: 'shepard', direction: 'ascending', baseFreq: 140, rate: 1.2, duration: 4.5, azimuth: 180, elevation: 15, distance: 2.0, gain: 0.65, expectResponse: false },
@@ -4599,8 +3815,6 @@ class SpatialScenarioEditor {
             instructionVoice: 'assets/audio/voice/voice_stage_03.mp3',
             instructionText: 'Low-frequency resonance test. Do not remove the blindfold.',
             timeoutSeconds: 20.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 3000 },
             cues: [
               { id: 'cue_301', name: 'Clinical Static Burst (Right 45°)', time: 1.8, type: 'noise', centerFreq: 1800, q: 4.0, duration: 0.6, azimuth: 45, elevation: 0, distance: 1.0, gain: 0.55, expectResponse: true },
               { id: 'cue_302', name: 'Deep Sub-Bass Infrasound Pulse (38Hz)', time: 4.5, type: 'subbass', frequency: 38, pulseRate: 2.0, duration: 6.0, azimuth: 0, elevation: -30, distance: 0.9, gain: 0.9, expectResponse: false },
@@ -4622,8 +3836,6 @@ class SpatialScenarioEditor {
             instructionVoice: 'assets/audio/voice/voice_stage_04.mp3',
             instructionText: 'Sensor anomaly detected. Do not speak. Respond only with the button.',
             timeoutSeconds: 22.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2800 },
             cues: [
               { id: 'cue_401', name: 'Descending Shepard Void', time: 2.0, type: 'shepard', direction: 'descending', baseFreq: 220, rate: 0.8, duration: 5.0, azimuth: -90, elevation: 0, distance: 1.5, gain: 0.7, expectResponse: false },
               { id: 'cue_402', name: 'Erratic Static Burst (Left Ear)', time: 8.0, type: 'noise', centerFreq: 3200, q: 5.0, duration: 0.35, azimuth: -85, elevation: 5, distance: 0.6, gain: 0.65, expectResponse: true },
@@ -4646,8 +3858,6 @@ class SpatialScenarioEditor {
             instructionVoice: 'assets/audio/voice/voice_stage_05.mp3',
             instructionText: 'Subject heartbeat elevated. Remain completely still.',
             timeoutSeconds: 24.0,
-            requireResponse: true,
-            expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 3500 },
             cues: [
               { id: 'cue_501', name: 'Intimate Whisper Foley (Nape of Neck)', time: 3.0, type: 'sample', file: 'assets/audio/foley/whisper_behind.mp3', duration: 2.8, azimuth: 180, elevation: 10, distance: 0.4, gain: 0.85, expectResponse: false },
               { id: 'cue_502', name: 'Sub-bass Dread Tremor (32Hz)', time: 7.5, type: 'subbass', frequency: 32, pulseRate: 1.5, duration: 7.0, azimuth: 0, elevation: -40, distance: 0.8, gain: 0.95, expectResponse: false },
@@ -4672,8 +3882,6 @@ class SpatialScenarioEditor {
           instructionVoice: 'assets/audio/voice/voice_calib_01.mp3',
           instructionText: 'Baseline Calibration. Press the button immediately whenever you perceive a diagnostic tone.',
           timeoutSeconds: 16.0,
-          requireResponse: true,
-          expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2200 },
           cues: [
             { id: 'cue_101', name: '1000Hz Center Beep', time: 2.5, type: 'sine', frequency: 1000, duration: 0.8, azimuth: 0, elevation: 0, distance: 1.2, gain: 0.75, expectResponse: true },
             { id: 'cue_102', name: '4000Hz Right Beep', time: 6.8, type: 'sine', frequency: 4000, duration: 0.7, azimuth: 90, elevation: 0, distance: 1.0, gain: 0.7, expectResponse: true },
@@ -4686,8 +3894,6 @@ class SpatialScenarioEditor {
           instructionVoice: 'assets/audio/voice/voice_stage_02.mp3',
           instructionText: 'Frequency shift sequence. Notice acoustic reflections. Maintain focus.',
           timeoutSeconds: 18.0,
-          requireResponse: true,
-          expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2500 },
           cues: [
             { id: 'cue_201', name: '250Hz Clinical Tone (Left Rear)', time: 2.0, type: 'sine', frequency: 250, duration: 1.2, azimuth: -135, elevation: -10, distance: 1.5, gain: 0.85, expectResponse: true },
             { id: 'cue_202', name: 'Shepard Glissando (Ascending Behind)', time: 6.5, type: 'shepard', direction: 'ascending', baseFreq: 140, rate: 1.2, duration: 4.5, azimuth: 180, elevation: 15, distance: 2.0, gain: 0.65, expectResponse: false },
@@ -4711,8 +3917,6 @@ class SpatialScenarioEditor {
           instructionVoice: 'assets/audio/voice/voice_stage_03.mp3',
           instructionText: 'Low-frequency resonance test. Do not remove the blindfold.',
           timeoutSeconds: 20.0,
-          requireResponse: true,
-          expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 3000 },
           cues: [
             { id: 'cue_301', name: 'Clinical Static Burst (Right 45°)', time: 1.8, type: 'noise', centerFreq: 1800, q: 4.0, duration: 0.6, azimuth: 45, elevation: 0, distance: 1.0, gain: 0.55, expectResponse: true },
             { id: 'cue_302', name: 'Deep Sub-Bass Infrasound Pulse (38Hz)', time: 4.5, type: 'subbass', frequency: 38, pulseRate: 2.0, duration: 6.0, azimuth: 0, elevation: -30, distance: 0.9, gain: 0.9, expectResponse: false },
@@ -4758,8 +3962,6 @@ class SpatialScenarioEditor {
           instructionVoice: 'assets/audio/voice/voice_stage_04.mp3',
           instructionText: 'Sensor anomaly detected. Do not speak. Respond only with the button.',
           timeoutSeconds: 22.0,
-          requireResponse: true,
-          expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 2800 },
           cues: [
             { id: 'cue_401', name: 'Descending Shepard Void', time: 2.0, type: 'shepard', direction: 'descending', baseFreq: 220, rate: 0.8, duration: 5.0, azimuth: -90, elevation: 0, distance: 1.5, gain: 0.7, expectResponse: false },
             { id: 'cue_402', name: 'Erratic Static Burst (Left Ear)', time: 8.0, type: 'noise', centerFreq: 3200, q: 5.0, duration: 0.35, azimuth: -85, elevation: 5, distance: 0.6, gain: 0.65, expectResponse: true },
@@ -4773,8 +3975,6 @@ class SpatialScenarioEditor {
           instructionVoice: 'assets/audio/voice/voice_stage_05.mp3',
           instructionText: 'Subject heartbeat elevated. Remain completely still.',
           timeoutSeconds: 24.0,
-          requireResponse: true,
-          expectedResponseWindow: { minLatencyMs: 150, maxLatencyMs: 3500 },
           cues: [
             { id: 'cue_501', name: 'Intimate Whisper Foley (Nape of Neck)', time: 3.0, type: 'sample', file: 'assets/audio/foley/whisper_behind.mp3', duration: 2.8, azimuth: 180, elevation: 10, distance: 0.4, gain: 0.85, expectResponse: false },
             { id: 'cue_502', name: 'Sub-bass Dread Tremor (32Hz)', time: 7.5, type: 'subbass', frequency: 32, pulseRate: 1.5, duration: 7.0, azimuth: 0, elevation: -40, distance: 0.8, gain: 0.95, expectResponse: false },

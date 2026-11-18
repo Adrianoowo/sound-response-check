@@ -134,43 +134,10 @@
             <textarea id="stageInstructionTextInput" class="form-textarea" rows="2" placeholder="Blindfolded instruction prompt..."></textarea>
           </label>
 
-          <div class="form-row-grid">
-            <label class="form-cell">
-              <span class="form-label">Timeout (s):</span>
-              <input type="number" id="stageTimeoutInput" class="form-input" min="1" max="120" step="0.5" value="16.0">
-            </label>
-            <label class="form-cell checkbox-cell">
-              <span class="form-label">Require Button:</span>
-              <input type="checkbox" id="stageRequireResponseInput" class="form-checkbox" checked>
-            </label>
-          </div>
-
-          <!-- Expected Response Zone Controls in Stage Inspector -->
-          <div class="stage-response-zone-box" id="stageResponseZoneBox">
-            <div class="form-row-grid">
-              <label class="form-cell checkbox-cell">
-                <span class="form-label">Response Zone:</span>
-                <input type="checkbox" id="stageResponseZoneEnabledInput" class="form-checkbox" checked title="Enable or disable the expected response zone for this stage">
-              </label>
-              <div class="form-cell-btn-container" style="display:flex; align-items:flex-end; gap:4px;">
-                <button type="button" id="btnStageInspectResponseZone" class="btn btn-xxs btn-secondary" title="Inspect / Configure Expected Response Zone">INSPECT</button>
-                <button type="button" id="btnStageToggleResponseZone" class="btn btn-xxs btn-danger" style="flex:1;" title="Enable or disable response zone">DISABLE ZONE</button>
-                <button type="button" id="btnStageDisableResponseZone" class="btn btn-xxs btn-danger hidden" title="Disable response zone">DISABLE</button>
-                <button type="button" id="btnStageEnableResponseZone" class="btn btn-xxs btn-success hidden" title="Enable response zone">ENABLE</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="form-row-grid">
-            <label class="form-cell">
-              <span class="form-label">Min Latency (ms):</span>
-              <input type="number" id="stageMinLatencyInput" class="form-input" min="50" max="2000" step="25" value="150">
-            </label>
-            <label class="form-cell">
-              <span class="form-label">Max Latency (ms):</span>
-              <input type="number" id="stageMaxLatencyInput" class="form-input" min="500" max="10000" step="100" value="2500">
-            </label>
-          </div>
+          <label class="form-row">
+            <span class="form-label">Timeout (s):</span>
+            <input type="number" id="stageTimeoutInput" class="form-input" min="1" max="120" step="0.5" value="16.0">
+          </label>
 
           <div class="stage-actions-bar">
             <button id="btnDuplicateStage" class="btn btn-xs btn-secondary" title="Duplicate this stage">DUPLICATE</button>
@@ -215,7 +182,6 @@
             <button class="btn btn-xs btn-cue-add btn-add-trigger" data-cue-type="trigger" title="Add stage jump trigger cue">⚡ + TRIGGER</button>
             <button id="btnAddTriggerZone" class="btn btn-xs btn-secondary btn-add-zone" title="Add custom trigger zone to timeline">⛶ + ZONE</button>
             <button id="btnAddHoldZone" class="btn btn-xs btn-secondary btn-add-hold-zone" title="Add hold zone to timeline (customizable minimum press time & sound)">⏳ + HOLD ZONE</button>
-            <button id="btnAddResponseZone" class="btn btn-xs btn-secondary btn-add-resp-zone" title="Add / Enable expected response zone on stage or cue">⏱ + RESP ZONE</button>
           </div>
         </div>
 
@@ -496,19 +462,13 @@
             </label>
           </div>
 
-          <!-- Gain & Response Requirements -->
-          <div class="form-row-grid">
-            <label class="form-cell">
-              <div class="label-with-val">
-                <span class="form-label">Volume:</span>
-                <span id="lblCueGain" class="val-pill">75%</span>
-              </div>
-              <input type="range" id="cueGainSlider" min="0" max="1" step="0.05" value="0.75" class="form-slider">
-            </label>
-            <label class="form-cell checkbox-cell">
-              <span class="form-label">Expect Response:</span>
-              <input type="checkbox" id="cueExpectResponseCheckbox" class="form-checkbox" checked>
-            </label>
+          <!-- Gain -->
+          <div class="form-row">
+            <div class="label-with-val">
+              <span class="form-label">Volume:</span>
+              <span id="lblCueGain" class="val-pill">75%</span>
+            </div>
+            <input type="range" id="cueGainSlider" min="0" max="1" step="0.05" value="0.75" class="form-slider">
           </div>
 
           <!-- Inspector Action Buttons -->
@@ -682,79 +642,6 @@
           <div class="cue-inspector-actions">
             <button id="btnAuditionHoldZone" class="btn btn-sm btn-primary" title="Audition this hold zone & attached sounds">⏳ TEST HOLD</button>
             <button id="btnDeleteHoldZone" class="btn btn-sm btn-danger" title="Delete this hold zone">DELETE ZONE</button>
-          </div>
-        </div>
-
-        <!-- Expected Response Zone Inspector Form -->
-        <div id="responseZoneInspectorForm" class="cue-form hidden">
-          <div class="panel-header inspector-header response-zone-header-strip">
-            <div class="panel-title-group">
-              <span class="panel-icon">⏱</span>
-              <h2 class="panel-title">EXPECTED RESPONSE ZONE</h2>
-            </div>
-            <span class="cue-type-badge response-badge" id="lblResponseBadge">WINDOW</span>
-          </div>
-
-          <!-- Prominent Response Zone Enable/Disable Toggle Banner -->
-          <div class="form-row response-zone-toggle-banner" id="respZoneToggleBanner">
-            <label class="form-cell checkbox-cell full-width resp-zone-toggle-label">
-              <input type="checkbox" id="respZoneEnabledCheckbox" class="form-checkbox" checked>
-              <span class="form-label resp-toggle-title">Response Zone Enabled</span>
-            </label>
-          </div>
-
-          <div id="respZoneDisabledNotice" class="form-hint-box warning-box hidden">
-            <span>⚠️ Expected Response Zone is <strong>DISABLED</strong> for this stage. Reaction times will not be evaluated, and button presses will not trigger timeouts or penalties. Click "Enable Zone" to activate.</span>
-          </div>
-
-          <div class="form-row">
-            <label class="form-cell full-width">
-              <span class="form-label">Active Stage:</span>
-              <input type="text" id="respZoneStageName" class="form-input" readonly>
-            </label>
-          </div>
-
-          <div class="form-row-grid">
-            <label class="form-cell">
-              <span class="form-label">Min Latency (ms):</span>
-              <input type="number" id="respZoneMinLatencyInput" class="form-input" min="50" max="5000" step="25" value="150">
-            </label>
-            <label class="form-cell">
-              <span class="form-label">Max Latency (ms):</span>
-              <input type="number" id="respZoneMaxLatencyInput" class="form-input" min="200" max="10000" step="50" value="2500">
-            </label>
-          </div>
-
-          <div class="form-row">
-            <div class="label-with-val">
-              <span class="form-label">Tolerance Window:</span>
-              <span id="lblRespZoneTolerance" class="val-pill">2350 ms</span>
-            </div>
-            <input type="range" id="respZoneToleranceSlider" min="200" max="6000" step="50" value="2350" class="form-slider" title="Adjust reaction tolerance window">
-          </div>
-
-          <div class="form-row-grid">
-            <label class="form-cell checkbox-cell">
-              <span class="form-label">Require Button:</span>
-              <input type="checkbox" id="respZoneRequireCheckbox" class="form-checkbox" checked>
-            </label>
-            <label class="form-cell">
-              <span class="form-label">Target Cue:</span>
-              <input type="text" id="respZoneAnchorCueInput" class="form-input" readonly>
-            </label>
-          </div>
-
-          <div class="form-hint-box">
-            <span>💡 Participant must press the single physical button within this window after acoustic cues with <strong>Expect Response</strong> enabled. Drag the zone handles on the timeline to calibrate.</span>
-          </div>
-
-          <div class="cue-inspector-actions">
-            <button id="btnAuditionResponseZone" class="btn btn-sm btn-primary" title="Audition expected response timing window">▶ AUDITION WINDOW</button>
-            <button id="btnToggleResponseZone" class="btn btn-sm btn-danger" title="Disable or enable expected response zone">DISABLE ZONE</button>
-            <button id="btnDisableResponseZone" class="btn btn-sm btn-danger hidden" title="Disable expected response zone">DISABLE ZONE</button>
-            <button id="btnEnableResponseZone" class="btn btn-sm btn-success hidden" title="Add / Enable expected response zone">ADD / ENABLE ZONE</button>
-            <button id="btnRemoveResponseZone" class="btn btn-sm btn-danger hidden" title="Remove expected response zone">REMOVE ZONE</button>
-            <button id="btnDeleteResponseZone" class="btn btn-sm btn-danger" title="Disable or remove expected response zone">DISABLE / DELETE ZONE</button>
           </div>
         </div>
       </div>
