@@ -471,14 +471,15 @@ body.dark-theme {
 }
 
 .transport-bar {
-  height: 48px;
+  min-height: 48px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  gap: 8px 12px;
   flex-shrink: 0;
 }
 
@@ -567,6 +568,7 @@ body.dark-theme {
 .cue-add-strip {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   background: var(--bg-panel);
   padding: 3px 6px;
@@ -1998,4 +2000,206 @@ body.view-advanced .listener-yaw-control {
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* ===================================================================
+   GEMINI TTS CUE & INSPECTOR STYLES
+   =================================================================== */
+
+:root {
+  --cue-tts: #f472b6;
+  --cue-tts-strong: #ec4899;
+}
+
+.btn-add-tts {
+  background: rgba(236, 72, 153, 0.16);
+  color: var(--cue-tts);
+  border-color: rgba(236, 72, 153, 0.4);
+}
+.btn-add-tts:hover {
+  background: var(--cue-tts-strong);
+  color: #fff;
+  box-shadow: 0 0 10px rgba(236, 72, 153, 0.5);
+}
+
+.btn-tts-generate {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.25) 0%, rgba(168, 85, 247, 0.25) 100%);
+  color: #fbcfe8;
+  border: 1px solid var(--cue-tts);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  transition: all 0.15s ease;
+}
+.btn-tts-generate:hover:not(:disabled) {
+  background: var(--cue-tts-strong);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.55);
+}
+.btn-tts-generate:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* Timeline TTS Cue Block States */
+.cue-block.type-tts {
+  background: rgba(236, 72, 153, 0.2);
+  border-color: var(--cue-tts);
+}
+
+.cue-block.type-tts.tts-placeholder {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(236, 72, 153, 0.09),
+    rgba(236, 72, 153, 0.09) 6px,
+    rgba(15, 23, 42, 0.55) 6px,
+    rgba(15, 23, 42, 0.55) 12px
+  );
+  border-style: dashed;
+  border-color: rgba(244, 114, 182, 0.7);
+}
+
+.cue-block.type-tts.tts-stale {
+  border-style: dashed;
+  border-color: #f59e0b;
+}
+
+.cue-block.type-tts.tts-generating {
+  border-style: dashed;
+  border-color: var(--color-cyan);
+  animation: ttsPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes ttsPulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(236, 72, 153, 0.4); opacity: 0.85; }
+  50% { box-shadow: 0 0 16px rgba(0, 229, 255, 0.75); opacity: 1; }
+}
+
+.cue-block-waveform {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.45;
+  z-index: 0;
+}
+
+.cue-block.type-tts .cue-block-header,
+.cue-block.type-tts .cue-block-body {
+  position: relative;
+  z-index: 1;
+}
+
+.tts-block-badge {
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 2px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tts-block-badge.badge-placeholder {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+}
+.tts-block-badge.badge-generating {
+  background: rgba(0, 229, 255, 0.2);
+  color: #00e5ff;
+  border: 1px solid rgba(0, 229, 255, 0.5);
+}
+.tts-block-badge.badge-baked {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.tts-block-badge.badge-stale {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fbbf24;
+  border: 1px solid #f59e0b;
+}
+
+/* TTS Inspector Controls */
+.tts-param-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: rgba(236, 72, 153, 0.05);
+  border: 1px solid rgba(244, 114, 182, 0.22);
+  border-radius: 4px;
+}
+
+.tts-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tts-status-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.05em;
+  font-family: var(--font-mono);
+}
+.tts-status-pill.status-placeholder {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+.tts-status-pill.status-generating {
+  background: rgba(0, 229, 255, 0.16);
+  color: #00e5ff;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+}
+.tts-status-pill.status-baked {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.tts-status-pill.status-stale {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid #f59e0b;
+}
+
+.tts-api-config {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+}
+
+.tts-bake-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.tts-bake-row .btn-tts-generate {
+  flex: 1;
+  padding: 7px 10px;
+}
+
+.tts-baked-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+.tts-baked-path {
+  color: #34d399;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 

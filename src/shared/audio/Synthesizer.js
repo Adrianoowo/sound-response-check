@@ -391,6 +391,31 @@ export class Synthesizer {
   }
 
   /**
+   * Store a decoded AudioBuffer in the sample cache under a key (e.g. file path).
+   */
+  cacheSampleBuffer(key, audioBuffer) {
+    if (key && audioBuffer) {
+      this.sampleBufferCache.set(key, audioBuffer);
+    }
+  }
+
+  /**
+   * Decode an ArrayBuffer (e.g. baked WAV) and cache it under key.
+   * Returns the decoded AudioBuffer.
+   */
+  async decodeAndCacheSample(key, arrayBuffer) {
+    if (!this.ctx) {
+      await this.am.ensureRunning();
+    }
+    const copy = arrayBuffer.slice(0);
+    const audioBuffer = await this.ctx.decodeAudioData(copy);
+    if (key) {
+      this.sampleBufferCache.set(key, audioBuffer);
+    }
+    return audioBuffer;
+  }
+
+  /**
    * Play an audio sample file or fallback synthesized cue
    */
   async playSample({
@@ -400,7 +425,8 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
-    startTime = 0
+    startTime = 0,
+    allowFallback = true
   } = {}) {
     if (!this.ctx) return null;
 
@@ -409,21 +435,34 @@ export class Synthesizer {
     // Check if buffer is already cached
     let buffer = this.sampleBufferCache.get(file);
 
-    if (!buffer && file) {
-      try {
-        const response = await fetch(file);
-        if (response.ok) {
-          const arrayBuf = await response.arrayBuffer();
-          buffer = await this.ctx.decodeAudioData(arrayBuf);
-          this.sampleBufferCache.set(file, buffer);
+    if (!buffer && file && !file.startsWith('idb://')) {
+      const candidates = [file];
+      if (!file.startsWith('/') && !file.startsWith('http') && !file.startsWith('blob:') && !file.startsWith('data:')) {
+        candidates.push(`/${file}`);
+      }
+      for (const url of candidates) {
+        try {
+          const response = await fetch(url);
+          if (response.ok) {
+            const arrayBuf = await response.arrayBuffer();
+            buffer = await this.ctx.decodeAudioData(arrayBuf);
+            this.sampleBufferCache.set(file, buffer);
+            break;
+          }
+        } catch (err) {
+          // Try next candidate
         }
-      } catch (err) {
-        console.warn(`[Synthesizer] Could not load sample file "${file}", falling back to procedural cue.`, err);
+      }
+      if (!buffer) {
+        console.warn(`[Synthesizer] Could not load sample file "${file}".`);
       }
     }
 
     // Fallback if sample not found: procedural vocal-formant pulse or whisper emulation
     if (!buffer) {
+      if (!allowFallback) {
+        return null;
+      }
       return this.playSine({
         frequency: 650,
         duration: duration || 1.2,
@@ -444,10 +483,12 @@ export class Synthesizer {
     const voiceGain = this.ctx.createGain();
     const effectiveDur = duration > 0 ? Math.min(duration, buffer.duration) : buffer.duration;
     const tEnd = t0 + effectiveDur;
+    const attackEnd = Math.min(tEnd, t0 + 0.02);
+    const releaseStart = Math.max(attackEnd, tEnd - 0.05);
 
     voiceGain.gain.setValueAtTime(0.0001, t0);
-    voiceGain.gain.linearRampToValueAtTime(gain, t0 + 0.02);
-    voiceGain.gain.setValueAtTime(gain, tEnd - 0.05);
+    voiceGain.gain.linearRampToValueAtTime(Math.max(0.0001, gain), attackEnd);
+    voiceGain.gain.setValueAtTime(Math.max(0.0001, gain), releaseStart);
     voiceGain.gain.linearRampToValueAtTime(0.0001, tEnd);
 
     source.connect(voiceGain);
@@ -507,6 +548,9 @@ export class Synthesizer {
       case 'sample':
       case 'voice':
         return this.playSample(params);
+      case 'tts':
+        if (!cue.file) return null;
+        return this.playSample({ ...params, allowFallback: false });
       case 'trigger':
         if (params.gain && params.gain > 0) {
           return this.playSine({ frequency: 1760, duration: 0.1, gain: 0.2 * (params.gain || 0.5) });

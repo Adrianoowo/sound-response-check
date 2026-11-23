@@ -179,6 +179,7 @@
             <button class="btn btn-xs btn-cue-add btn-add-subbass" data-cue-type="subbass" title="Add 30-60Hz sub-bass somatic infrasound">+ SUB-BASS</button>
             <button class="btn btn-xs btn-cue-add btn-add-noise" data-cue-type="noise" title="Add clinical noise burst">+ NOISE</button>
             <button class="btn btn-xs btn-cue-add btn-add-sample" data-cue-type="sample" title="Add audio sample / whisper">+ SAMPLE</button>
+            <button class="btn btn-xs btn-cue-add btn-add-tts" data-cue-type="tts" title="Add Gemini TTS voice placeholder">+ TTS</button>
             <button class="btn btn-xs btn-cue-add btn-add-trigger" data-cue-type="trigger" title="Add stage jump trigger cue">⚡ + TRIGGER</button>
             <button id="btnAddTriggerZone" class="btn btn-xs btn-secondary btn-add-zone" title="Add custom trigger zone to timeline">⛶ + ZONE</button>
             <button id="btnAddHoldZone" class="btn btn-xs btn-secondary btn-add-hold-zone" title="Add hold zone to timeline (customizable minimum press time & sound)">⏳ + HOLD ZONE</button>
@@ -186,6 +187,7 @@
         </div>
 
         <div class="transport-right">
+          <button id="btnGenerateAllTts" class="btn btn-xs btn-tts-generate hidden" title="Bake all unbaked/edited Gemini TTS placeholders in this stage">✦ GENERATE TTS</button>
           <div class="zoom-controls">
             <button id="btnZoomOut" class="btn btn-xs btn-secondary" title="Zoom Out Timeline scale">−</button>
             <span id="zoomReadout" class="zoom-text">60 px/s</span>
@@ -313,6 +315,7 @@
                 <option value="subbass">Sub-Bass Infrasound</option>
                 <option value="noise">Noise Burst (Static)</option>
                 <option value="sample">Sample / Voice Foley</option>
+                <option value="tts">Gemini TTS (Voice)</option>
                 <option value="trigger">Stage Trigger (Jump / Branch)</option>
               </select>
             </label>
@@ -400,6 +403,61 @@
               <span class="form-label">Sample File Path:</span>
               <input type="text" id="sampleFileInput" class="form-input" placeholder="assets/audio/foley/whisper.mp3">
             </label>
+          </div>
+
+          <!-- 5b. Gemini TTS Controls -->
+          <div id="ttsParamsGroup" class="param-group tts-param-group hidden">
+            <div class="tts-status-bar">
+              <span id="lblTtsStatus" class="tts-status-pill status-placeholder">⏳ PLACEHOLDER</span>
+              <button type="button" id="btnToggleTtsApi" class="btn btn-xxs btn-secondary" title="Configure Gemini API Key & TTS Model">🔑 API KEY</button>
+            </div>
+
+            <div id="ttsApiConfigBox" class="tts-api-config hidden">
+              <label class="form-row">
+                <span class="form-label">Gemini API Key <span id="lblTtsKeyHint" class="dim">(stored locally)</span>:</span>
+                <input type="password" id="ttsApiKeyInput" class="form-input" placeholder="AIza... (or set GEMINI_API_KEY in .env)" autocomplete="off">
+              </label>
+              <label class="form-row">
+                <span class="form-label">TTS Model:</span>
+                <select id="ttsModelSelect" class="form-select"></select>
+              </label>
+            </div>
+
+            <label class="form-row">
+              <span class="form-label">Script / Line to Speak:</span>
+              <textarea id="ttsTextInput" class="form-textarea" rows="3" placeholder="e.g. Please press the button... when you hear the tone."></textarea>
+            </label>
+
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Voice:</span>
+                <select id="ttsVoiceSelect" class="form-select"></select>
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Tone / Delivery:</span>
+                <select id="ttsToneSelect" class="form-select"></select>
+              </label>
+            </div>
+
+            <div class="form-row-grid">
+              <label class="form-cell">
+                <span class="form-label">Pace:</span>
+                <select id="ttsPaceSelect" class="form-select"></select>
+              </label>
+              <label class="form-cell">
+                <span class="form-label">Direction Note (opt.):</span>
+                <input type="text" id="ttsStylePromptInput" class="form-input" placeholder="e.g. trembling, close to ear">
+              </label>
+            </div>
+
+            <div class="tts-bake-row">
+              <button type="button" id="btnGenerateTts" class="btn btn-sm btn-tts-generate" title="Generate and bake Gemini TTS audio into the timeline">✦ GENERATE TTS</button>
+            </div>
+
+            <div id="ttsBakedFileRow" class="tts-baked-file-row hidden">
+              <span class="dim">BAKED:</span>
+              <code id="lblTtsBakedFile" class="tts-baked-path"></code>
+            </div>
           </div>
 
           <!-- 6. Stage Trigger Controls -->

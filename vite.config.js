@@ -1,6 +1,7 @@
+import fs from 'fs';
 import os from 'os';
-import { resolve } from 'path';
-import { defineConfig } from 'vite';
+import { resolve, join } from 'path';
+import { defineConfig, loadEnv } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import QRCode from 'qrcode';
 
@@ -16,6 +17,179 @@ function getLanIPv4Addresses() {
     }
   }
   return addresses;
+}
+
+function pcmBufferToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+  const dataSize = pcmBuf.length;
+  const header = Buffer.alloc(44);
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const byteRate = sampleRate * blockAlign;
+
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(dataSize, 40);
+
+  return Buffer.concat([header, pcmBuf]);
+}
+
+function ensureWavBuffer(rawBuf, mimeType = '') {
+  if (
+    rawBuf.length >= 12 &&
+    rawBuf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    rawBuf.subarray(8, 12).toString('ascii') === 'WAVE'
+  ) {
+    return rawBuf;
+  }
+  const match = String(mimeType).match(/rate=(\d+)/i);
+  const sampleRate = match ? parseInt(match[1], 10) : 24000;
+  return pcmBufferToWavBuffer(rawBuf, sampleRate, 1, 16);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolveBody, rejectBody) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 2 * 1024 * 1024) {
+        rejectBody(new Error('Request body too large'));
+      }
+    });
+    req.on('end', () => {
+      try {
+        resolveBody(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        rejectBody(err);
+      }
+    });
+    req.on('error', rejectBody);
+  });
+}
+
+function geminiTtsPlugin(env) {
+  const getEnvApiKey = () => env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
+
+  return {
+    name: 'gemini-tts-plugin',
+    configureServer(server) {
+      server.middlewares.use('/__tts/status', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({
+          serverAvailable: true,
+          hasEnvKey: Boolean(getEnvApiKey())
+        }));
+      });
+
+      server.middlewares.use('/__tts/generate', async (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+          return;
+        }
+
+        try {
+          const body = await readJsonBody(req);
+          const apiKey = String(body.apiKey || getEnvApiKey() || '').trim();
+          if (!apiKey) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({
+              ok: false,
+              error: 'Missing Gemini API key. Set GEMINI_API_KEY in .env or enter it in the TTS API Key field.'
+            }));
+            return;
+          }
+
+          const prompt = String(body.prompt || '').trim();
+          if (!prompt) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: false, error: 'TTS prompt text is empty.' }));
+            return;
+          }
+
+          const voice = String(body.voice || 'Kore');
+          const model = String(body.model || 'gemini-2.5-flash-preview-tts');
+          const safeId = String(body.cueId || `tts_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          const geminiResp = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: voice
+                    }
+                  }
+                }
+              }
+            })
+          });
+
+          const geminiData = await geminiResp.json().catch(() => ({}));
+          if (!geminiResp.ok) {
+            const msg = geminiData?.error?.message || `Gemini API returned HTTP ${geminiResp.status}`;
+            res.statusCode = geminiResp.status;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: false, error: msg }));
+            return;
+          }
+
+          const parts = geminiData?.candidates?.[0]?.content?.parts || [];
+          const audioPart = parts.find(p => p.inlineData && p.inlineData.data);
+          if (!audioPart) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({
+              ok: false,
+              error: 'Gemini returned no audio data. Try adjusting the script or model.'
+            }));
+            return;
+          }
+
+          const rawBuf = Buffer.from(audioPart.inlineData.data, 'base64');
+          const wavBuf = ensureWavBuffer(rawBuf, audioPart.inlineData.mimeType || '');
+
+          const ttsDir = resolve(__dirname, 'public/assets/audio/tts');
+          fs.mkdirSync(ttsDir, { recursive: true });
+          const fileName = `${safeId}.wav`;
+          const fullPath = join(ttsDir, fileName);
+          fs.writeFileSync(fullPath, wavBuf);
+
+          const relativeFile = `assets/audio/tts/${fileName}`;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({
+            ok: true,
+            file: relativeFile,
+            audioBase64: wavBuf.toString('base64'),
+            mimeType: 'audio/wav'
+          }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: err.message || 'TTS generation failed' }));
+        }
+      });
+    }
+  };
 }
 
 function trackerQrPlugin() {
@@ -49,30 +223,33 @@ function trackerQrPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [basicSsl(), trackerQrPlugin()],
-  root: '.',
-  publicDir: 'public',
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        editor: resolve(__dirname, 'src/editor/index.html'),
-        player: resolve(__dirname, 'src/player/index.html'),
-        tracker: resolve(__dirname, 'src/tracker/index.html')
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  return {
+    plugins: [basicSsl(), trackerQrPlugin(), geminiTtsPlugin(env)],
+    root: '.',
+    publicDir: 'public',
+    build: {
+      outDir: 'dist',
+      emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          editor: resolve(__dirname, 'src/editor/index.html'),
+          player: resolve(__dirname, 'src/player/index.html'),
+          tracker: resolve(__dirname, 'src/tracker/index.html')
+        }
+      }
+    },
+    server: {
+      host: true,
+      port: 3000,
+      open: '/src/editor/index.html',
+      proxy: {
+        '/ws': {
+          target: 'ws://localhost:8080',
+          ws: true
+        }
       }
     }
-  },
-  server: {
-    host: true,
-    port: 3000,
-    open: '/src/editor/index.html',
-    proxy: {
-      '/ws': {
-        target: 'ws://localhost:8080',
-        ws: true
-      }
-    }
-  }
+  };
 });

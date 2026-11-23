@@ -10,6 +10,16 @@ import { AudioManager } from '../shared/audio/AudioManager.js';
 import { Synthesizer } from '../shared/audio/Synthesizer.js';
 import { SingleButton } from '../shared/input/SingleButton.js';
 import { TrackerClient } from '../shared/tracking/TrackerClient.js';
+import {
+  GeminiTTSService,
+  GEMINI_TTS_MODELS,
+  GEMINI_TTS_VOICE_GROUPS,
+  GEMINI_TTS_TONES,
+  GEMINI_TTS_PACES,
+  computeTtsConfigHash,
+  extractWaveformPeaks,
+  loadBakedTtsAudio
+} from '../shared/audio/GeminiTTS.js';
 import QRCode from 'qrcode';
 
 let _idCounter = 0;
@@ -74,7 +84,7 @@ export function validateScenario(scenario) {
             errors.push(`[${sName} -> ${cName}]: duration must be a positive number`);
           }
 
-          const validTypes = ['sine', 'shepard', 'subbass', 'noise', 'sample', 'voice', 'trigger'];
+          const validTypes = ['sine', 'shepard', 'subbass', 'noise', 'sample', 'voice', 'tts', 'trigger'];
           if (!cue.type || !validTypes.includes(cue.type)) {
             errors.push(`[${sName} -> ${cName}]: Unknown cue type "${cue.type}". Allowed: ${validTypes.join(', ')}`);
           }
@@ -146,6 +156,9 @@ class SpatialScenarioEditor {
     this.synth = new Synthesizer(this.am);
     this.button = new SingleButton({ autoAttach: true });
     this.tracker = new TrackerClient({ autoConnect: false });
+    this.tts = new GeminiTTSService();
+    this.ttsWaveforms = new Map();
+    this.generatingTtsIds = new Set();
 
     // Active Scenario State: Initialize synchronously with full 5-stage default template
     this.scenario = this.getPresetScenario('full_5_stages');
@@ -198,12 +211,15 @@ class SpatialScenarioEditor {
 
   async init() {
     this.cacheDom();
+    this.populateTtsSelects();
     this.bindEvents();
     this.setViewMode(this.viewMode, false);
     this.initVisualizers();
     this.renderAll();
     await this.loadInitialScenario();
     this.renderAll();
+    this.hydrateBakedTtsCues();
+    this.tts.checkServerStatus().then(() => this.updateTtsApiHint());
     this.initTrackerQrPopup();
     this.isReady = true;
     return this;
@@ -304,6 +320,24 @@ class SpatialScenarioEditor {
 
       sampleParamsGroup: document.getElementById('sampleParamsGroup'),
       sampleFileInput: document.getElementById('sampleFileInput'),
+
+      // Gemini TTS Inspector & Toolbar Controls
+      btnGenerateAllTts: document.getElementById('btnGenerateAllTts'),
+      ttsParamsGroup: document.getElementById('ttsParamsGroup'),
+      lblTtsStatus: document.getElementById('lblTtsStatus'),
+      btnToggleTtsApi: document.getElementById('btnToggleTtsApi'),
+      ttsApiConfigBox: document.getElementById('ttsApiConfigBox'),
+      lblTtsKeyHint: document.getElementById('lblTtsKeyHint'),
+      ttsApiKeyInput: document.getElementById('ttsApiKeyInput'),
+      ttsModelSelect: document.getElementById('ttsModelSelect'),
+      ttsTextInput: document.getElementById('ttsTextInput'),
+      ttsVoiceSelect: document.getElementById('ttsVoiceSelect'),
+      ttsToneSelect: document.getElementById('ttsToneSelect'),
+      ttsPaceSelect: document.getElementById('ttsPaceSelect'),
+      ttsStylePromptInput: document.getElementById('ttsStylePromptInput'),
+      btnGenerateTts: document.getElementById('btnGenerateTts'),
+      ttsBakedFileRow: document.getElementById('ttsBakedFileRow'),
+      lblTtsBakedFile: document.getElementById('lblTtsBakedFile'),
 
       cueTimeInput: document.getElementById('cueTimeInput'),
       cueDurationInput: document.getElementById('cueDurationInput'),
@@ -894,6 +928,7 @@ class SpatialScenarioEditor {
           this.selectedCueId = null;
           this.saveDraft();
           this.renderAll();
+          this.hydrateBakedTtsCues();
           if (validation.warnings.length > 0) {
             this.showToast(`Imported with ${validation.warnings.length} warning(s).`);
           } else {
@@ -943,6 +978,7 @@ class SpatialScenarioEditor {
           this.selectedCueId = null;
           this.saveDraft();
           this.renderAll();
+          this.hydrateBakedTtsCues();
           this.updateJsonModalValidation(validation);
           this.showToast('Applied scenario JSON updates!');
         } catch (err) {
@@ -1412,6 +1448,17 @@ class SpatialScenarioEditor {
       return;
     }
 
+    if (cue.type === 'tts' && !cue.file) {
+      const blockEl = document.querySelector(`.cue-block[data-cue-id="${cue.id}"]`);
+      if (blockEl) {
+        blockEl.style.boxShadow = '0 0 14px #f59e0b';
+        setTimeout(() => {
+          if (blockEl) blockEl.style.boxShadow = '';
+        }, 400);
+      }
+      return;
+    }
+
     const voice = this.synth.playCue(cue);
     if (voice) {
       this.activeCueVoices.set(cue.id, voice);
@@ -1729,6 +1776,7 @@ class SpatialScenarioEditor {
       else if (cue.type === 'subbass') color = '#ff3366';
       else if (cue.type === 'noise') color = '#f59e0b';
       else if (cue.type === 'sample') color = '#10b981';
+      else if (cue.type === 'tts') color = '#f472b6';
       else if (cue.type === 'trigger') color = '#f43f5e';
 
       if (isSelected) {
@@ -1755,11 +1803,17 @@ class SpatialScenarioEditor {
       // Main node dot
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, isSelected ? 7 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
+      ctx.fillStyle = (cue.type === 'tts' && !cue.file) ? 'rgba(244, 114, 182, 0.35)' : color;
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = isSelected ? '#ffffff' : '#080b0f';
+      ctx.lineWidth = (cue.type === 'tts' && !cue.file) ? 1.5 : 1;
+      if (cue.type === 'tts' && !cue.file) {
+        ctx.setLineDash([2, 2]);
+        ctx.strokeStyle = color;
+      } else {
+        ctx.strokeStyle = isSelected ? '#ffffff' : '#080b0f';
+      }
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Label
       ctx.fillStyle = isSelected ? '#ffffff' : '#94a3b8';
@@ -1942,6 +1996,7 @@ class SpatialScenarioEditor {
     tracksContainer.style.minHeight = `${Math.max(240, totalRequiredHeight)}px`;
 
     this.updateTimecodeDisplay();
+    this.updateGenerateAllTtsButton();
   }
 
   renderRulerTicks(totalSeconds) {
@@ -1978,6 +2033,46 @@ class SpatialScenarioEditor {
     }
   }
 
+  _escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  getTtsCueState(cue) {
+    if (!cue || cue.type !== 'tts') return null;
+    if (this.generatingTtsIds.has(cue.id)) return 'generating';
+    if (!cue.file) return 'placeholder';
+    const currentHash = computeTtsConfigHash({
+      text: cue.ttsText,
+      voice: cue.ttsVoice,
+      tone: cue.ttsTone,
+      pace: cue.ttsPace,
+      stylePrompt: cue.ttsStylePrompt
+    });
+    if (cue.ttsBakedHash && cue.ttsBakedHash !== currentHash) {
+      return 'stale';
+    }
+    return 'baked';
+  }
+
+  _buildWaveformSvg(peaks) {
+    if (!peaks || peaks.length === 0) return '';
+    const n = peaks.length;
+    const step = 100 / n;
+    const barW = Math.max(0.4, step * 0.72);
+    const rects = [];
+    for (let i = 0; i < n; i++) {
+      const h = Math.max(2, peaks[i] * 28);
+      const y = (32 - h) / 2;
+      const x = i * step;
+      rects.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${barW.toFixed(2)}" height="${h.toFixed(2)}" rx="0.4" fill="#f472b6"/>`);
+    }
+    return `<svg class="cue-block-waveform" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">${rects.join('')}</svg>`;
+  }
+
   createCueBlockElement(cue, laneIndex) {
     const el = document.createElement('div');
     el.className = `cue-block type-${cue.type || 'sine'}`;
@@ -1996,23 +2091,56 @@ class SpatialScenarioEditor {
 
     // Type specifics details
     let detailText = '';
+    let waveformHtml = '';
+    let extraBadgeHtml = '';
+
     if (cue.type === 'sine') detailText = `${cue.frequency || 1000}Hz`;
     else if (cue.type === 'shepard') detailText = `${cue.direction || 'asc'} ${cue.baseFreq || 140}Hz`;
     else if (cue.type === 'subbass') detailText = `${cue.frequency || 40}Hz sub`;
     else if (cue.type === 'noise') detailText = `${cue.centerFreq || 2000}Hz noise`;
     else if (cue.type === 'sample') detailText = 'sample foley';
+    else if (cue.type === 'tts') {
+      const state = this.getTtsCueState(cue);
+      el.classList.add(`tts-${state}`);
+      const voiceName = this._escapeHtml(cue.ttsVoice || 'Kore');
+      const snippetRaw = (cue.ttsText || '').trim();
+      const snippet = snippetRaw.length > 26 ? `${snippetRaw.slice(0, 26)}…` : snippetRaw;
+      const safeSnippet = this._escapeHtml(snippet);
+
+      if (state === 'placeholder') {
+        detailText = safeSnippet ? `${voiceName} · "${safeSnippet}"` : `${voiceName} · placeholder`;
+        extraBadgeHtml = `<span class="tts-block-badge badge-placeholder">UNBAKED</span>`;
+      } else if (state === 'generating') {
+        detailText = `Baking ${voiceName}...`;
+        extraBadgeHtml = `<span class="tts-block-badge badge-generating">BAKING</span>`;
+      } else if (state === 'stale') {
+        detailText = safeSnippet ? `${voiceName} · "${safeSnippet}"` : `${voiceName} · edited`;
+        extraBadgeHtml = `<span class="tts-block-badge badge-stale">RE-BAKE</span>`;
+        const peaks = this.ttsWaveforms.get(cue.file);
+        if (peaks) waveformHtml = this._buildWaveformSvg(peaks);
+      } else {
+        detailText = safeSnippet ? `${voiceName} · "${safeSnippet}"` : `${voiceName} · baked`;
+        extraBadgeHtml = `<span class="tts-block-badge badge-baked">BAKED</span>`;
+        const peaks = this.ttsWaveforms.get(cue.file);
+        if (peaks) waveformHtml = this._buildWaveformSvg(peaks);
+      }
+    }
     else if (cue.type === 'trigger') detailText = `⚡ Jump: ${cue.targetStageId || 'Stage'}`;
 
     const azText = cue.type === 'trigger' ? '⚡ JUMP' : `${cue.azimuth >= 0 ? '+' : ''}${cue.azimuth || 0}°`;
+    const durVal = Number(cue.duration || 0.8);
+    const durLabel = Number.isInteger(durVal) ? `${durVal}s` : `${durVal.toFixed(2).replace(/0$/, '')}s`;
 
     el.innerHTML = `
+      ${waveformHtml}
       <div class="cue-block-header">
-        <span class="cue-block-title">${cue.name || cue.id}</span>
+        <span class="cue-block-title">${this._escapeHtml(cue.name || cue.id)}</span>
+        ${extraBadgeHtml}
         <span class="cue-block-azimuth">∢ ${azText}</span>
       </div>
       <div class="cue-block-body">
         <span>${detailText}</span>
-        <span>${cue.duration || 0.8}s</span>
+        <span>${durLabel}</span>
       </div>
       <div class="cue-block-resize-handle" title="Drag to adjust duration"></div>
     `;
@@ -2819,14 +2947,14 @@ class SpatialScenarioEditor {
     const cueCount = stage.cues.length + 1;
     const newCue = {
       id: generateUniqueId('cue'),
-      name: `${type.toUpperCase()} Cue ${cueCount}`,
+      name: type === 'tts' ? `TTS Voice ${cueCount}` : `${type.toUpperCase()} Cue ${cueCount}`,
       time: Math.min(stage.timeoutSeconds - 1, Math.round(this.playheadTime * 10) / 10),
       type,
-      duration: type === 'shepard' ? 4.0 : (type === 'subbass' ? 3.0 : 0.8),
+      duration: type === 'shepard' ? 4.0 : (type === 'subbass' ? 3.0 : (type === 'tts' ? 2.0 : 0.8)),
       azimuth: 0,
       elevation: 0,
       distance: 1.0,
-      gain: 0.75
+      gain: type === 'tts' ? 0.85 : 0.75
     };
 
     if (type === 'sine') {
@@ -2846,6 +2974,15 @@ class SpatialScenarioEditor {
     } else if (type === 'sample') {
       newCue.file = 'assets/audio/foley/whisper_behind.mp3';
       newCue.azimuth = 180;
+    } else if (type === 'tts') {
+      newCue.ttsText = '';
+      newCue.ttsVoice = 'Kore';
+      newCue.ttsTone = 'clinical';
+      newCue.ttsPace = 'normal';
+      newCue.ttsStylePrompt = '';
+      newCue.ttsStatus = 'placeholder';
+      newCue.file = '';
+      newCue.ttsBakedHash = '';
     } else if (type === 'trigger') {
       newCue.name = '⚡ Stage Jump Cue';
       newCue.duration = 0.5;
@@ -2860,7 +2997,12 @@ class SpatialScenarioEditor {
     this.renderStagesList();
     this.drawRadar();
     this.saveDraft();
-    this.showToast(`Added ${type.toUpperCase()} cue.`);
+    if (type === 'tts' && this.dom.ttsTextInput) {
+      this.dom.ttsTextInput.focus();
+      this.showToast('Added TTS placeholder. Enter script & click GENERATE TTS to bake.');
+    } else {
+      this.showToast(`Added ${type.toUpperCase()} cue.`);
+    }
   }
 
   deleteSelectedCue() {
@@ -2916,7 +3058,7 @@ class SpatialScenarioEditor {
     form.classList.remove('hidden');
     if (this.dom.triggerZoneInspectorForm) this.dom.triggerZoneInspectorForm.classList.add('hidden');
 
-    this.dom.cueSelectionSummary.innerHTML = `<strong>${cue.name || cue.id}</strong> [${cue.type.toUpperCase()}] · Start: ${cue.time}s · Duration: ${cue.duration}s · Azimuth: ${cue.azimuth}°`;
+    this.dom.cueSelectionSummary.innerHTML = `<strong>${this._escapeHtml(cue.name || cue.id)}</strong> [${cue.type.toUpperCase()}] · Start: ${cue.time}s · Duration: ${cue.duration}s · Azimuth: ${cue.azimuth}°`;
 
     this.dom.lblCueTypeBadge.textContent = (cue.type || 'sine').toUpperCase();
     this.dom.cueNameInput.value = cue.name || cue.id;
@@ -2928,6 +3070,9 @@ class SpatialScenarioEditor {
     this.dom.subbassParamsGroup.classList.toggle('hidden', cue.type !== 'subbass');
     this.dom.noiseParamsGroup.classList.toggle('hidden', cue.type !== 'noise');
     this.dom.sampleParamsGroup.classList.toggle('hidden', cue.type !== 'sample');
+    if (this.dom.ttsParamsGroup) {
+      this.dom.ttsParamsGroup.classList.toggle('hidden', cue.type !== 'tts');
+    }
     if (this.dom.triggerParamsGroup) {
       this.dom.triggerParamsGroup.classList.toggle('hidden', cue.type !== 'trigger');
     }
@@ -2950,6 +3095,8 @@ class SpatialScenarioEditor {
       this.dom.noiseCenterFreqInput.value = cue.centerFreq || 2000;
     } else if (cue.type === 'sample') {
       this.dom.sampleFileInput.value = cue.file || '';
+    } else if (cue.type === 'tts') {
+      this.updateTtsInspectorFields(cue);
     } else if (cue.type === 'trigger') {
       if (this.dom.triggerTargetStageSelect) {
         this.dom.triggerTargetStageSelect.innerHTML = '';
@@ -3001,6 +3148,16 @@ class SpatialScenarioEditor {
           cue.triggerAction = cue.triggerAction || 'jump_stage';
         } else if (cue.type === 'sine' && !cue.frequency) {
           cue.frequency = 1000;
+        } else if (cue.type === 'tts') {
+          if (cue.ttsText === undefined) cue.ttsText = '';
+          if (!cue.ttsVoice) cue.ttsVoice = 'Kore';
+          if (!cue.ttsTone) cue.ttsTone = 'clinical';
+          if (!cue.ttsPace) cue.ttsPace = 'normal';
+          if (cue.ttsStylePrompt === undefined) cue.ttsStylePrompt = '';
+          if (!cue.file) {
+            cue.ttsStatus = 'placeholder';
+            if (!cue.duration || cue.duration < 1.0) cue.duration = 2.0;
+          }
         }
         this.updateCueInspector();
         this.renderTimeline();
@@ -3388,13 +3545,104 @@ class SpatialScenarioEditor {
         this.saveDraft();
       }
     });
+    // Gemini TTS Inspector & Toolbar Controls
+    const onTtsFieldEdit = () => {
+      const cue = this.getSelectedCue();
+      if (!cue || cue.type !== 'tts') return;
+      cue.ttsStatus = this.getTtsCueState(cue);
+      this.updateTtsInspectorFields(cue);
+      this.renderTimeline();
+      this.saveDraft();
+    };
+
+    if (this.dom.ttsTextInput) {
+      this.dom.ttsTextInput.addEventListener('input', (e) => {
+        const cue = this.getSelectedCue();
+        if (cue) {
+          cue.ttsText = e.target.value;
+          onTtsFieldEdit();
+        }
+      });
+    }
+    if (this.dom.ttsVoiceSelect) {
+      this.dom.ttsVoiceSelect.addEventListener('change', (e) => {
+        const cue = this.getSelectedCue();
+        if (cue) {
+          cue.ttsVoice = e.target.value;
+          onTtsFieldEdit();
+        }
+      });
+    }
+    if (this.dom.ttsToneSelect) {
+      this.dom.ttsToneSelect.addEventListener('change', (e) => {
+        const cue = this.getSelectedCue();
+        if (cue) {
+          cue.ttsTone = e.target.value;
+          onTtsFieldEdit();
+        }
+      });
+    }
+    if (this.dom.ttsPaceSelect) {
+      this.dom.ttsPaceSelect.addEventListener('change', (e) => {
+        const cue = this.getSelectedCue();
+        if (cue) {
+          cue.ttsPace = e.target.value;
+          onTtsFieldEdit();
+        }
+      });
+    }
+    if (this.dom.ttsStylePromptInput) {
+      this.dom.ttsStylePromptInput.addEventListener('input', (e) => {
+        const cue = this.getSelectedCue();
+        if (cue) {
+          cue.ttsStylePrompt = e.target.value;
+          onTtsFieldEdit();
+        }
+      });
+    }
+    if (this.dom.btnToggleTtsApi && this.dom.ttsApiConfigBox) {
+      this.dom.btnToggleTtsApi.addEventListener('click', () => {
+        this.dom.ttsApiConfigBox.classList.toggle('hidden');
+        if (!this.dom.ttsApiConfigBox.classList.contains('hidden') && this.dom.ttsApiKeyInput) {
+          this.dom.ttsApiKeyInput.focus();
+        }
+      });
+    }
+    if (this.dom.ttsApiKeyInput) {
+      this.dom.ttsApiKeyInput.addEventListener('input', (e) => {
+        this.tts.setApiKey(e.target.value);
+        this.updateTtsApiHint();
+      });
+    }
+    if (this.dom.ttsModelSelect) {
+      this.dom.ttsModelSelect.addEventListener('change', (e) => {
+        this.tts.setModel(e.target.value);
+      });
+    }
+    if (this.dom.btnGenerateTts) {
+      this.dom.btnGenerateTts.addEventListener('click', async () => {
+        const cue = this.getSelectedCue();
+        if (cue && cue.type === 'tts') {
+          await this.generateTtsForCue(cue);
+        }
+      });
+    }
+    if (this.dom.btnGenerateAllTts) {
+      this.dom.btnGenerateAllTts.addEventListener('click', async () => {
+        await this.generateAllPendingTtsInStage();
+      });
+    }
+
     // Inspector Action Buttons
     this.dom.btnAuditionCue.addEventListener('click', async () => {
       await this.am.ensureRunning();
       const cue = this.getSelectedCue();
-      if (cue) {
-        this.synth.playCue(cue);
+      if (!cue) return;
+      if (cue.type === 'tts' && !cue.file) {
+        this.showToast('TTS placeholder not baked yet — click GENERATE TTS first.');
+        return;
       }
+      this.synth.playCue(cue);
     });
     this.dom.btnDuplicateCue.addEventListener('click', () => {
       this.duplicateSelectedCue();
@@ -3402,6 +3650,322 @@ class SpatialScenarioEditor {
     this.dom.btnDeleteCue.addEventListener('click', () => {
       this.deleteSelectedCue();
     });
+  }
+
+  // ===================================================================
+  // Gemini TTS Voice & Baking Engine
+  // ===================================================================
+
+  populateTtsSelects() {
+    if (this.dom.ttsVoiceSelect) {
+      this.dom.ttsVoiceSelect.innerHTML = '';
+      GEMINI_TTS_VOICE_GROUPS.forEach(({ group, voices }) => {
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = group;
+        voices.forEach(({ name, desc }) => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = `${name} (${desc})`;
+          optgroup.appendChild(opt);
+        });
+        this.dom.ttsVoiceSelect.appendChild(optgroup);
+      });
+    }
+
+    if (this.dom.ttsToneSelect) {
+      this.dom.ttsToneSelect.innerHTML = '';
+      GEMINI_TTS_TONES.forEach(({ id, label }) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = label;
+        this.dom.ttsToneSelect.appendChild(opt);
+      });
+    }
+
+    if (this.dom.ttsPaceSelect) {
+      this.dom.ttsPaceSelect.innerHTML = '';
+      GEMINI_TTS_PACES.forEach(({ id, label }) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = label;
+        this.dom.ttsPaceSelect.appendChild(opt);
+      });
+    }
+
+    if (this.dom.ttsModelSelect) {
+      this.dom.ttsModelSelect.innerHTML = '';
+      GEMINI_TTS_MODELS.forEach(({ id, label }) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = label;
+        this.dom.ttsModelSelect.appendChild(opt);
+      });
+      this.dom.ttsModelSelect.value = this.tts.getModel();
+    }
+
+    if (this.dom.ttsApiKeyInput) {
+      this.dom.ttsApiKeyInput.value = this.tts.getApiKey();
+    }
+    this.updateTtsApiHint();
+  }
+
+  updateTtsApiHint() {
+    if (this.dom.lblTtsKeyHint) {
+      if (this.tts.serverHasEnvKey && !this.tts.getApiKey()) {
+        this.dom.lblTtsKeyHint.textContent = '(using .env GEMINI_API_KEY ✓)';
+      } else if (this.tts.getApiKey()) {
+        this.dom.lblTtsKeyHint.textContent = '(key saved locally ✓)';
+      } else {
+        this.dom.lblTtsKeyHint.textContent = '(required unless set in .env)';
+      }
+    }
+    if (this.dom.btnToggleTtsApi) {
+      this.dom.btnToggleTtsApi.textContent = this.tts.hasConfiguredKey() ? '🔑 API ✓' : '🔑 API KEY';
+    }
+  }
+
+  updateTtsInspectorFields(cue) {
+    if (!cue || cue.type !== 'tts') return;
+    const state = this.getTtsCueState(cue);
+
+    if (this.dom.ttsTextInput && document.activeElement !== this.dom.ttsTextInput) {
+      this.dom.ttsTextInput.value = cue.ttsText || '';
+    }
+    if (this.dom.ttsVoiceSelect) {
+      this.dom.ttsVoiceSelect.value = cue.ttsVoice || 'Kore';
+    }
+    if (this.dom.ttsToneSelect) {
+      this.dom.ttsToneSelect.value = cue.ttsTone || 'clinical';
+    }
+    if (this.dom.ttsPaceSelect) {
+      this.dom.ttsPaceSelect.value = cue.ttsPace || 'normal';
+    }
+    if (this.dom.ttsStylePromptInput && document.activeElement !== this.dom.ttsStylePromptInput) {
+      this.dom.ttsStylePromptInput.value = cue.ttsStylePrompt || '';
+    }
+
+    if (this.dom.lblTtsStatus) {
+      this.dom.lblTtsStatus.className = `tts-status-pill status-${state}`;
+      if (state === 'generating') {
+        this.dom.lblTtsStatus.textContent = '✦ GENERATING AUDIO...';
+      } else if (state === 'baked') {
+        const dur = Number(cue.duration || 0).toFixed(2);
+        this.dom.lblTtsStatus.textContent = `✓ BAKED (${dur}s)`;
+      } else if (state === 'stale') {
+        this.dom.lblTtsStatus.textContent = '⚠ EDITED — NEEDS RE-BAKE';
+      } else {
+        this.dom.lblTtsStatus.textContent = '⏳ PLACEHOLDER (UNBAKED)';
+      }
+    }
+
+    if (this.dom.btnGenerateTts) {
+      this.dom.btnGenerateTts.disabled = state === 'generating';
+      if (state === 'generating') {
+        this.dom.btnGenerateTts.textContent = '✦ GENERATING...';
+      } else if (state === 'baked') {
+        this.dom.btnGenerateTts.textContent = '↻ RE-GENERATE TTS';
+      } else if (state === 'stale') {
+        this.dom.btnGenerateTts.textContent = '✦ RE-BAKE TTS';
+      } else {
+        this.dom.btnGenerateTts.textContent = '✦ GENERATE TTS';
+      }
+    }
+
+    if (this.dom.ttsBakedFileRow && this.dom.lblTtsBakedFile) {
+      if (cue.file) {
+        this.dom.ttsBakedFileRow.classList.remove('hidden');
+        this.dom.lblTtsBakedFile.textContent = cue.file;
+      } else {
+        this.dom.ttsBakedFileRow.classList.add('hidden');
+        this.dom.lblTtsBakedFile.textContent = '';
+      }
+    }
+  }
+
+  updateGenerateAllTtsButton() {
+    const btn = this.dom.btnGenerateAllTts;
+    if (!btn) return;
+    const stage = this.getCurrentStage();
+    const ttsCues = (stage && stage.cues) ? stage.cues.filter(c => c.type === 'tts') : [];
+    const pending = ttsCues.filter(c => {
+      const st = this.getTtsCueState(c);
+      return st === 'placeholder' || st === 'stale';
+    });
+
+    if (pending.length === 0 && this.generatingTtsIds.size === 0) {
+      btn.classList.add('hidden');
+      return;
+    }
+
+    btn.classList.remove('hidden');
+    if (this.generatingTtsIds.size > 0) {
+      btn.disabled = true;
+      btn.textContent = `✦ BAKING TTS (${this.generatingTtsIds.size})...`;
+    } else {
+      btn.disabled = false;
+      btn.textContent = `✦ GENERATE TTS (${pending.length})`;
+    }
+  }
+
+  async generateTtsForCue(cue) {
+    if (!cue || cue.type !== 'tts') return false;
+    const text = String(cue.ttsText || '').trim();
+    if (!text) {
+      this.showToast('Enter a script line before generating TTS.');
+      if (this.dom.ttsTextInput) this.dom.ttsTextInput.focus();
+      return false;
+    }
+
+    await this.tts.checkServerStatus();
+    if (!this.tts.hasConfiguredKey()) {
+      if (this.dom.ttsApiConfigBox) this.dom.ttsApiConfigBox.classList.remove('hidden');
+      if (this.dom.ttsApiKeyInput) this.dom.ttsApiKeyInput.focus();
+      this.showToast('Set your Gemini API key (or GEMINI_API_KEY in .env) first.');
+      return false;
+    }
+
+    const bakeSnapshot = this._createSnapshot('Bake Gemini TTS');
+    this.generatingTtsIds.add(cue.id);
+    cue.ttsStatus = 'generating';
+    this.updateCueInspector();
+    this.renderTimeline();
+
+    try {
+      const result = await this.tts.generate({
+        cueId: cue.id,
+        text,
+        voice: cue.ttsVoice || 'Kore',
+        tone: cue.ttsTone || 'clinical',
+        pace: cue.ttsPace || 'normal',
+        stylePrompt: cue.ttsStylePrompt || ''
+      });
+
+      const audioBuffer = await this._decodeWavBuffer(result.file, result.wavBytes.buffer);
+      const exactDuration = Math.max(0.2, Math.round(audioBuffer.duration * 100) / 100);
+      const peaks = extractWaveformPeaks(audioBuffer, 96);
+      this.ttsWaveforms.set(result.file, peaks);
+
+      cue.file = result.file;
+      cue.duration = exactDuration;
+      cue.ttsBakedDuration = exactDuration;
+      cue.ttsBakedHash = computeTtsConfigHash({
+        text: cue.ttsText,
+        voice: cue.ttsVoice,
+        tone: cue.ttsTone,
+        pace: cue.ttsPace,
+        stylePrompt: cue.ttsStylePrompt
+      });
+      cue.ttsStatus = 'baked';
+
+      // Auto-expand stage timeout if the full-size baked TTS exceeds current stage length
+      const stage = this.getCurrentStage();
+      if (stage && (cue.time + exactDuration) > stage.timeoutSeconds) {
+        stage.timeoutSeconds = Math.ceil((cue.time + exactDuration + 1.0) * 2) / 2;
+        this.updateStageInspector();
+      }
+
+      this._pushSnapshotToUndo(bakeSnapshot);
+      this.saveDraft();
+      this.showToast(`Baked TTS (${exactDuration.toFixed(2)}s)${result.savedToDisk ? ` → ${result.file}` : ' (cached locally)'}`);
+      return true;
+    } catch (err) {
+      console.error('[GeminiTTS] Bake failed:', err);
+      cue.ttsStatus = cue.file ? 'stale' : 'placeholder';
+      this.showToast(`TTS Error: ${err.message}`);
+      return false;
+    } finally {
+      this.generatingTtsIds.delete(cue.id);
+      this.updateCueInspector();
+      this.renderTimeline();
+      this.drawRadar();
+    }
+  }
+
+  async generateAllPendingTtsInStage() {
+    const stage = this.getCurrentStage();
+    if (!stage || !stage.cues) return;
+
+    const pending = stage.cues.filter(c => {
+      if (c.type !== 'tts') return false;
+      const st = this.getTtsCueState(c);
+      return st === 'placeholder' || st === 'stale';
+    });
+
+    if (pending.length === 0) {
+      this.showToast('All TTS cues in this stage are already baked.');
+      return;
+    }
+
+    let bakedCount = 0;
+    for (const cue of pending) {
+      if (!String(cue.ttsText || '').trim()) {
+        this.selectCue(cue.id);
+        this.showToast(`Skipped "${cue.name || cue.id}": empty script.`);
+        continue;
+      }
+      const ok = await this.generateTtsForCue(cue);
+      if (ok) bakedCount++;
+      else break;
+    }
+
+    if (bakedCount > 0) {
+      this.showToast(`Baked ${bakedCount} of ${pending.length} TTS cue(s).`);
+    }
+  }
+
+  async _decodeWavBuffer(cacheKey, arrayBuffer) {
+    if (this.am.ctx) {
+      return await this.synth.decodeAndCacheSample(cacheKey, arrayBuffer);
+    }
+    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OfflineCtx) {
+      const offline = new OfflineCtx(1, 1, 24000);
+      const audioBuffer = await offline.decodeAudioData(arrayBuffer.slice(0));
+      this.synth.cacheSampleBuffer(cacheKey, audioBuffer);
+      return audioBuffer;
+    }
+    await this.am.ensureRunning();
+    return await this.synth.decodeAndCacheSample(cacheKey, arrayBuffer);
+  }
+
+  async hydrateBakedTtsCues() {
+    if (!this.scenario || !this.scenario.stages) return;
+    let hydratedAny = false;
+
+    for (const stage of this.scenario.stages) {
+      if (!stage.cues) continue;
+      for (const cue of stage.cues) {
+        if (cue.type !== 'tts' || !cue.file) continue;
+        if (this.ttsWaveforms.has(cue.file) && this.synth.sampleBufferCache.has(cue.file)) continue;
+
+        try {
+          let arrayBuf = null;
+          if (cue.file.startsWith('idb://')) {
+            arrayBuf = await loadBakedTtsAudio(cue.file);
+          } else {
+            const url = cue.file.startsWith('/') || cue.file.startsWith('http') ? cue.file : `/${cue.file}`;
+            const resp = await fetch(url);
+            if (resp.ok) {
+              arrayBuf = await resp.arrayBuffer();
+            } else {
+              arrayBuf = await loadBakedTtsAudio(cue.file);
+            }
+          }
+
+          if (arrayBuf) {
+            const audioBuffer = await this._decodeWavBuffer(cue.file, arrayBuf);
+            this.ttsWaveforms.set(cue.file, extractWaveformPeaks(audioBuffer, 96));
+            hydratedAny = true;
+          }
+        } catch (err) {
+          console.warn(`[GeminiTTS] Could not hydrate baked audio for "${cue.file}":`, err);
+        }
+      }
+    }
+
+    if (hydratedAny) {
+      this.renderTimeline();
+    }
   }
 
   // ===================================================================
