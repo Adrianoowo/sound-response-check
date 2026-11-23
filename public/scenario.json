@@ -1,26 +1,131 @@
 {
   "version": "1.0",
-  "title": "Clinical Audiometric Baseline Test",
-  "description": "Standardized audiometric response calibration protocol progressing into uncanny spatial anomalies and sensory deprivation horror.",
+  "title": "The Sound Response Check",
+  "description": "Blindfolded audiometric evaluation progressing from a slow, clinical onboarding into spatial doubt, branching paranoia, and sensory horror.",
   "author": "Audiometric Evaluation Unit",
   "defaultMasterVolume": 0.85,
   "stages": [
     {
-      "id": "stage_01_calibration",
-      "name": "Phase 1: Standard Calibration",
-      "instructionVoice": "assets/audio/voice/voice_calib_01.mp3",
-      "instructionText": "Baseline Calibration. Press the button immediately whenever you perceive a diagnostic tone.",
-      "timeoutSeconds": 16.0,
+      "id": "stage_00a_sensory_intake",
+      "name": "Phase 0A: Sensory Intake & Consent",
+      "instructionVoice": "assets/audio/voice/voice_intro_01.mp3",
+      "instructionText": "Audio Response Evaluation. Subject seated. Blindfold verified. Rest your index finger on the single switch. Do not speak. Press once to confirm you can hear this voice clearly.",
+      "timeoutSeconds": 25.0,
       "requireResponse": true,
       "expectedResponseWindow": {
         "minLatencyMs": 150,
-        "maxLatencyMs": 2200
+        "maxLatencyMs": 15000
       },
       "cues": [
         {
-          "id": "cue_101",
-          "name": "1000Hz Center Calibration Tone",
-          "time": 2.5,
+          "id": "cue_001",
+          "name": "Clinical Room Hum (50Hz)",
+          "time": 0.5,
+          "type": "subbass",
+          "frequency": 50,
+          "pulseRate": 0.5,
+          "duration": 22.0,
+          "azimuth": 0,
+          "elevation": -15,
+          "distance": 1.8,
+          "gain": 0.25,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_002",
+          "name": "Intake Confirmation Chime (880Hz)",
+          "time": 6.0,
+          "type": "sine",
+          "frequency": 880,
+          "duration": 0.6,
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.0,
+          "gain": 0.65,
+          "expectResponse": true
+        }
+      ],
+      "triggerZones": [
+        {
+          "id": "zone_001",
+          "name": "Confirm Readiness",
+          "startTime": 5.5,
+          "duration": 18.0,
+          "action": "jump_stage",
+          "targetStageId": "stage_00b_spatial_calibration",
+          "prompt": "Press button once to confirm consent and begin room calibration"
+        }
+      ]
+    },
+    {
+      "id": "stage_00b_spatial_calibration",
+      "name": "Phase 0B: Room & Spatial Calibration",
+      "instructionVoice": "assets/audio/voice/voice_intro_02.mp3",
+      "instructionText": "Calibrating acoustic room boundaries. Remain seated. You may move your head naturally. Press only when you hear the 1000Hz reference tone.",
+      "timeoutSeconds": 24.0,
+      "requireResponse": true,
+      "expectedResponseWindow": {
+        "minLatencyMs": 150,
+        "maxLatencyMs": 2500
+      },
+      "cues": [
+        {
+          "id": "cue_011",
+          "name": "Boundary Ping: Front (0°)",
+          "time": 3.0,
+          "type": "sine",
+          "frequency": 600,
+          "duration": 0.45,
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.5,
+          "gain": 0.6,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_012",
+          "name": "Boundary Ping: Right (+90°)",
+          "time": 6.5,
+          "type": "sine",
+          "frequency": 600,
+          "duration": 0.45,
+          "azimuth": 90,
+          "elevation": 0,
+          "distance": 1.5,
+          "gain": 0.6,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_013",
+          "name": "Boundary Ping: Left (-90°)",
+          "time": 10.0,
+          "type": "sine",
+          "frequency": 600,
+          "duration": 0.45,
+          "azimuth": -90,
+          "elevation": 0,
+          "distance": 1.5,
+          "gain": 0.6,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_014",
+          "name": "Uncanny Boundary Tap: Behind (180°)",
+          "time": 14.2,
+          "type": "noise",
+          "centerFreq": 280,
+          "q": 3.5,
+          "duration": 0.25,
+          "azimuth": 180,
+          "elevation": -5,
+          "distance": 2.2,
+          "gain": 0.5,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_015",
+          "name": "1000Hz Center Reference Tone",
+          "time": 18.5,
           "type": "sine",
           "frequency": 1000,
           "duration": 0.8,
@@ -29,40 +134,82 @@
           "distance": 1.2,
           "gain": 0.75,
           "expectResponse": true
-        },
-        {
-          "id": "cue_102",
-          "name": "4000Hz Right Ear Diagnostic",
-          "time": 6.8,
-          "type": "sine",
-          "frequency": 4000,
-          "duration": 0.7,
-          "azimuth": 90,
-          "elevation": 0,
-          "distance": 1.0,
-          "gain": 0.7,
-          "expectResponse": true
-        },
-        {
-          "id": "cue_103",
-          "name": "500Hz Left Ear Diagnostic",
-          "time": 11.2,
-          "type": "sine",
-          "frequency": 500,
-          "duration": 0.9,
-          "azimuth": -90,
-          "elevation": 0,
-          "distance": 1.0,
-          "gain": 0.8,
-          "expectResponse": true
         }
       ]
     },
     {
-      "id": "stage_02_spatial_anomaly",
-      "name": "Phase 2: Spatial Shift & Azimuth Anomaly",
-      "instructionVoice": "assets/audio/voice/voice_stage_02.mp3",
-      "instructionText": "Frequency shift sequence. Notice acoustic reflections. Maintain focus.",
+      "id": "stage_00c_cognitive_doubt",
+      "name": "Phase 0C: Cognitive Baseline & Doubt",
+      "instructionVoice": "assets/audio/voice/voice_intro_03.mp3",
+      "instructionText": "Auditory threshold confirmed. Proceeding to cognitive baseline. Press if true, do not press if false: Are you alone in the room? ... Do you feel comfortable with the door behind you?",
+      "timeoutSeconds": 24.0,
+      "requireResponse": false,
+      "expectedResponseWindow": {
+        "minLatencyMs": 150,
+        "maxLatencyMs": 4000
+      },
+      "cues": [
+        {
+          "id": "cue_021",
+          "name": "Prompt 1 Cue: Alone in Room? (Silent Bed)",
+          "time": 4.0,
+          "type": "subbass",
+          "frequency": 36,
+          "pulseRate": 0.8,
+          "duration": 6.0,
+          "azimuth": 180,
+          "elevation": 0,
+          "distance": 1.8,
+          "gain": 0.35,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_022",
+          "name": "Prompt 2 Cue: Door Behind You (Rear Rumble)",
+          "time": 12.0,
+          "type": "subbass",
+          "frequency": 40,
+          "pulseRate": 1.2,
+          "duration": 8.0,
+          "azimuth": 180,
+          "elevation": -10,
+          "distance": 1.4,
+          "gain": 0.55,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_023",
+          "name": "⚡ Route to Compliant Branch",
+          "time": 22.5,
+          "type": "trigger",
+          "duration": 0.5,
+          "targetStageId": "stage_02b_false_security",
+          "triggerCondition": "immediate",
+          "triggerAction": "jump_stage",
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.0,
+          "gain": 0.4,
+          "expectResponse": false
+        }
+      ],
+      "triggerZones": [
+        {
+          "id": "zone_021",
+          "name": "Discomfort Reported Branch",
+          "startTime": 12.0,
+          "duration": 9.5,
+          "action": "jump_stage",
+          "targetStageId": "stage_02a_reprimand_anomaly",
+          "prompt": "Pressing during door question routes to Paranoid Reprimand branch"
+        }
+      ]
+    },
+    {
+      "id": "stage_02a_reprimand_anomaly",
+      "name": "Phase 2A: Escalated Isolation (Paranoid Branch)",
+      "instructionVoice": "assets/audio/voice/voice_stage_02a.mp3",
+      "instructionText": "Discomfort logged. Increasing isolation. From this point forward, ignore all voices that are not the calibration tone.",
       "timeoutSeconds": 18.0,
       "requireResponse": true,
       "expectedResponseWindow": {
@@ -73,7 +220,7 @@
         {
           "id": "cue_201",
           "name": "250Hz Clinical Tone (Left Rear)",
-          "time": 2.0,
+          "time": 2.5,
           "type": "sine",
           "frequency": 250,
           "duration": 1.2,
@@ -94,7 +241,7 @@
           "duration": 4.5,
           "azimuth": 180,
           "elevation": 15,
-          "distance": 2.0,
+          "distance": 1.8,
           "gain": 0.65,
           "expectResponse": false
         },
@@ -110,17 +257,100 @@
           "distance": 0.8,
           "gain": 0.6,
           "expectResponse": true
+        },
+        {
+          "id": "cue_204",
+          "name": "⚡ Converge to Infrasound Dread",
+          "time": 16.5,
+          "type": "trigger",
+          "duration": 0.5,
+          "targetStageId": "stage_03_infrasound_dread",
+          "triggerCondition": "immediate",
+          "triggerAction": "jump_stage",
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.0,
+          "gain": 0.4,
+          "expectResponse": false
         }
       ],
       "triggerZones": [
         {
           "id": "zone_201",
           "name": "Panic Escape Zone",
-          "startTime": 9.0,
-          "duration": 3.0,
+          "startTime": 7.5,
+          "duration": 3.5,
           "action": "jump_stage",
           "targetStageId": "stage_04_sensory_degradation",
-          "prompt": "Press button during rumble anomaly to skip ahead"
+          "prompt": "Panic press during Shepard glissando skips straight to Stage 4"
+        }
+      ]
+    },
+    {
+      "id": "stage_02b_false_security",
+      "name": "Phase 2B: False Security (Compliant Branch)",
+      "instructionVoice": "assets/audio/voice/voice_stage_02b.mp3",
+      "instructionText": "Compliance logged. Maintain focus. From this point forward, ignore all voices that are not the calibration tone.",
+      "timeoutSeconds": 18.0,
+      "requireResponse": true,
+      "expectedResponseWindow": {
+        "minLatencyMs": 150,
+        "maxLatencyMs": 2500
+      },
+      "cues": [
+        {
+          "id": "cue_211",
+          "name": "Soft 500Hz Diagnostic (Right 45°)",
+          "time": 3.0,
+          "type": "sine",
+          "frequency": 500,
+          "duration": 0.8,
+          "azimuth": 45,
+          "elevation": 0,
+          "distance": 1.4,
+          "gain": 0.45,
+          "expectResponse": true
+        },
+        {
+          "id": "cue_212",
+          "name": "Soft 4000Hz Diagnostic (Left 45°)",
+          "time": 7.0,
+          "type": "sine",
+          "frequency": 4000,
+          "duration": 0.7,
+          "azimuth": -45,
+          "elevation": 0,
+          "distance": 1.4,
+          "gain": 0.4,
+          "expectResponse": true
+        },
+        {
+          "id": "cue_213",
+          "name": "Faint Rear Whisper Foley (Don't Press)",
+          "time": 11.0,
+          "type": "sample",
+          "file": "assets/audio/foley/whisper_behind.mp3",
+          "duration": 2.5,
+          "azimuth": 170,
+          "elevation": 10,
+          "distance": 0.6,
+          "gain": 0.65,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_214",
+          "name": "⚡ Converge to Infrasound Dread",
+          "time": 16.0,
+          "type": "trigger",
+          "duration": 0.5,
+          "targetStageId": "stage_03_infrasound_dread",
+          "triggerCondition": "immediate",
+          "triggerAction": "jump_stage",
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.0,
+          "gain": 0.4,
+          "expectResponse": false
         }
       ]
     },
@@ -128,7 +358,7 @@
       "id": "stage_03_infrasound_dread",
       "name": "Phase 3: Somatic Infrasound Vibration",
       "instructionVoice": "assets/audio/voice/voice_stage_03.mp3",
-      "instructionText": "Low-frequency resonance test. Do not remove the blindfold.",
+      "instructionText": "Low-frequency resonance test. Do not remove the blindfold. Hold the button down to stabilize the signal.",
       "timeoutSeconds": 20.0,
       "requireResponse": true,
       "expectedResponseWindow": {
@@ -284,9 +514,9 @@
     },
     {
       "id": "stage_05_the_whisperer",
-      "name": "Phase 5: The Uncanny Observer",
+      "name": "Phase 5: The Severance",
       "instructionVoice": "assets/audio/voice/voice_stage_05.mp3",
-      "instructionText": "Subject heartbeat elevated. Remain completely still.",
+      "instructionText": "Calibration complete. Thank you for your participation. Remain still until the final tone.",
       "timeoutSeconds": 24.0,
       "requireResponse": true,
       "expectedResponseWindow": {
@@ -296,21 +526,8 @@
       "cues": [
         {
           "id": "cue_501",
-          "name": "Intimate Whisper Foley (Nape of Neck)",
-          "time": 3.0,
-          "type": "sample",
-          "file": "assets/audio/foley/whisper_behind.mp3",
-          "duration": 2.8,
-          "azimuth": 180,
-          "elevation": 10,
-          "distance": 0.4,
-          "gain": 0.85,
-          "expectResponse": false
-        },
-        {
-          "id": "cue_502",
           "name": "Sub-bass Dread Tremor (32Hz)",
-          "time": 7.5,
+          "time": 3.0,
           "type": "subbass",
           "frequency": 32,
           "pulseRate": 1.5,
@@ -318,13 +535,26 @@
           "azimuth": 0,
           "elevation": -40,
           "distance": 0.8,
-          "gain": 0.95,
+          "gain": 0.9,
+          "expectResponse": false
+        },
+        {
+          "id": "cue_502",
+          "name": "Intimate Whisper Foley (Nape of Neck)",
+          "time": 11.5,
+          "type": "sample",
+          "file": "assets/audio/foley/whisper_behind.mp3",
+          "duration": 3.2,
+          "azimuth": 180,
+          "elevation": 10,
+          "distance": 0.25,
+          "gain": 0.9,
           "expectResponse": false
         },
         {
           "id": "cue_503",
           "name": "Clinical Diagnostic Final Tone",
-          "time": 17.0,
+          "time": 18.5,
           "type": "sine",
           "frequency": 1000,
           "duration": 1.5,
