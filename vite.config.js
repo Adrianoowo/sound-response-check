@@ -212,6 +212,11 @@ function trackerQrPlugin() {
         res.end(JSON.stringify(getTrackerUrl()));
       });
 
+      server.middlewares.use('/src/tracker/index.html', (_req, res) => {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(fs.readFileSync(resolve(__dirname, 'src/tracker/index.html'), 'utf-8'));
+      });
+
       server.httpServer?.once('listening', () => {
         const { url } = getTrackerUrl();
         QRCode.toString(url, { type: 'terminal', small: true }, (err, qr) => {
