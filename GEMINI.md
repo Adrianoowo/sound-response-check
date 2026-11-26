@@ -2,35 +2,40 @@
 
 > **Course**: Devine — Digital Design & Development (Academic Year 2026–2027)  
 > **Brief**: *"Create an experience, digital or hybrid, that a person interacts with through exactly one button, and that reliably makes them feel and experience a targeted emotion."*  
-> **Core Concept**: **Blindfolded Audiometric Horror Experience ("The Sound Response Check")**  
+> **Core Concept**: **SCP Foundation Blindfolded Acoustic Testing Protocol ("The Sound Response Check" — Site-19, Acoustic Containment Chamber 04)**  
 > **Philosophy**: **Human-first — AI in the loop · Learning by doing · Trust the process**
 
 ---
 
 ## 1. Project Overview & Concept Vision
 
-### 1.1 The Concept: "The Hearing Test"
-A psychological horror experience masquerading as a routine clinical audio calibration or standardized hearing evaluation. 
-- The participant sits wearing high-fidelity headphones and a **blindfold equipped with head-tracking (X-rotation / yaw)**, depriving them of visual references and heightening auditory acuity and physical vulnerability.
-- The participant rests their finger on **exactly ONE physical tactile button** (arcade button wired via zero-delay USB encoder).
-- Through voice prompts and audio cues, the subject is instructed to respond to sounds by pressing the button.
-- As the subject naturally shifts or turns their head in reaction to sounds in the room, **world-locked 3D spatial audio** keeps whispers and diagnostic beeps anchored to fixed physical room coordinates, creating an uncanny sensation that sound sources exist physically in the room around them.
-- The experience begins completely clinical, sterile, and predictable, but gradually degenerates into uncanny, psychological, and visceral terror.
+### 1.1 The Concept: "Site-19 Acoustic Evaluation (SCP-XXXX)"
+A psychological horror experience set inside the **SCP Foundation** universe, framed as a routine D-Class audiometric baseline screening inside an isolated containment test chamber.
+- The participant is **Subject D-9412**, seated inside Acoustic Test Chamber 04 wearing high-fidelity headphones and a **cognitohazard-grade blindfold equipped with passive head-tracking (X-rotation / yaw)**. In-universe, the blindfold prevents lethal or destabilizing visual exposure to whatever is inside the chamber.
+- The participant rests their finger on **exactly ONE physical tactile button** (arcade compliance switch wired via zero-delay USB encoder) to confirm stimuli and answer binary researcher prompts.
+- Above the chamber behind one-way glass, two human Foundation researchers — **Dr. Elena Vance** (Lead Researcher) and **Junior Researcher Marcus Hale** (Booth Technician) — conduct the test over an intercom.
+- **Human, Grounded Dialogue**: Rather than a robotic voice, the researchers sound like tired, bureaucratic scientists. The participant overhears hot-mic slips, off-mic murmuring between the two scientists, quiet disagreements over safety protocols, and the gradual unraveling of their composure.
+- **The Twist**: There is an invisible acoustic anomaly (**SCP-XXXX, "The Echo"**) in the chamber with the subject. The researchers cannot see it on thermal or standard cameras—they are using the blindfolded participant's ears and button responses to triangulate it. As the subject naturally turns their head, **world-locked 3D spatial audio** keeps knocks, infrasound, and whispers anchored to fixed room coordinates, until the anomaly begins mimicking both the test tones and Dr. Vance's voice directly behind the subject's chair.
 
 ### 1.2 Target Emotional Arc
 - **Primary Emotions**: Anticipation, Dread, Paranoia, Fear, Urgency, Doubt.
-- **Dynamic Tension**: The participant never knows whether the next sound will be a soft diagnostic beep, silence, an intimate spatialized whisper in one ear, or an abrupt auditory shock. The physical hesitation before pressing the button drives the psychological experience.
+- **Dynamic Tension**: The participant starts grounded in a believable, slightly mundane lab procedure, then slowly realizes the researchers are hiding something—and eventually loses certainty over whether the voice giving instructions is the intercom in front of them or the anomaly standing inches behind their neck.
 
 ### 1.3 The Two Audiences (Participant vs. Spectator)
-1. **The Blindfolded Participant (Core Subject)**:
+1. **The Blindfolded Participant (Subject D-9412)**:
    - 100% focused on acoustic sensations via headphones and tactile button input.
-   - Stripped of visual feedback; all mental imagery is constructed through sound design, binaural panning, and timing.
-   - Free to turn their head; 3D audio compensates dynamically to keep sounds anchored in the room space.
-2. **The Spectators / Observers (The Audience)**:
-   - Bystanders watching the installation in the physical space.
-   - The screen is **NOT** for the participant; it is an **ambient spectator display**.
-   - **Spectator Screen Aesthetic**: Minimalist, cold, and mysterious. Displays only subtle diagnostics such as the current **sound test stage/index**, reaction latency metrics, and a **pulsating spectral visualizer** reacting in real-time to the audio feed.
-   - Observers watch the blindfolded subject react, flinch, turn their head, hesitate, or panic, amplifying the voyeuristic drama of the installation.
+   - Stripped of visual feedback; all mental imagery is constructed through naturalistic voice acting, binaural panning, spatialized foley, and timing.
+   - Free to turn their head; 3D audio compensates dynamically to keep sounds anchored in the physical chamber.
+2. **The Spectators / Observers (Foundation Observation Booth)**:
+   - Bystanders watching the installation literally assume the perspective of **Foundation staff in the observation booth**.
+   - The screen is **NOT** for the participant; it is an **ambient spectator display** framed as a **live 3D CCTV / LiDAR Observation Feed** of Acoustic Test Chamber 04.
+   - **Spectator Screen Aesthetic**: Minimalist, cold, low-contrast, and restrained (monochrome security-cam grey or phosphor wireframe — never a flashy gamer HUD or cheesy jump-scare display).
+   - **Live 3D Chamber Synchronization**:
+     - A fixed-angle 3D rendering of the concrete test chamber (Three.js) shows a seated silhouette of D-9412 whose head rotation mirrors the live head-tracker yaw in real time.
+     - Single-button presses trigger subtle physical feedback on the desk compliance switch and telemetry LEDs.
+     - Spatial audio cues (`azimuth`, `elevation`, `distance` from `scenario.json`) map directly to 3D room coordinates so subtle acoustic ripples, fluorescent flickers, or barely visible anomalous distortions occur *in the exact spot* where the blindfolded subject hears them.
+     - Overlaid with subtle, sterile telemetry: Site/Chamber ID, Subject ID, Protocol Stage, reaction latency metrics, and a live spectral waveform.
+   - Observers watch the real blindfolded participant flinch, turn, hesitate, or panic while seeing the invisible threat in the 3D chamber feed, amplifying the voyeuristic tension of the installation.
 
 ---
 
@@ -115,7 +120,7 @@ flowchart TD
         WS_SERVER -->|ws:// localhost:8080<br/>Yaw Degrees| PLAYER
         HID -->|DOM Keydown| PLAYER
         PLAYER -->|Binaural 3D Audio| PHONES[High-Fidelity Headphones]
-        PLAYER -->|Spectral Canvas Visualizer| SCREEN[Spectator Monitor]
+        PLAYER -->|3D CCTV Chamber + Telemetry| SCREEN[Spectator Monitor]
     end
 ```
 
@@ -128,10 +133,19 @@ flowchart TD
   - `PannerNode` with `panningModel = 'HRTF'` for precise 3D binaural positioning of sound sources around the listener's head.
   - Procedural synthesis:
     - Pure sine wave diagnostic oscillators (clinical frequencies: 250Hz, 500Hz, 1000Hz, 4000Hz, 8000Hz).
-    - `BiquadFilterNode` for low-pass/band-pass muffled audio effects and degradation.
+    - `BiquadFilterNode` for low-pass/band-pass muffled audio effects, intercom filtering, and degradation.
     - Sub-bass rumble generators (30–60Hz) for somatic visceral tension.
     - Smooth gain ramping (`exponentialRampToValueAtTime`) to completely prevent popping/clicks.
-  - Sample-based layers: Pre-recorded voice lines, binaural whispering, foley breathing/movement.
+  - Voice & Sample-based layers:
+    - Multi-character **Gemini TTS** (`type: "tts"`) baked directly into portable 24kHz WAV assets (`public/assets/audio/tts/`) for rapid prototyping of distinct researchers (e.g. Dr. Elena Vance, Tech Marcus Hale) and SCP-XXXX whispers, replaceable with final human voice recordings.
+    - Pre-recorded foley (whispers, knocks, airlock latches, breathing).
+- **3D Spectator Chamber (`ChamberScene.js` — Phase 3 Player Target)**:
+  - Built with **Three.js** using lightweight low-poly geometry and restrained monochrome CCTV / LiDAR shaders for smooth Raspberry Pi performance.
+  - Driven directly by four live data streams from the shared runtime:
+    1. `TrackerClient` yaw angle → rotates the 3D seated D-Class silhouette's head in lockstep.
+    2. `SingleButton` press/release & latency metrics → animates the desk switch, status LEDs, and anomaly proximity state.
+    3. `scenario.json` spatial cues (`azimuth`, `elevation`, `distance`) + optional `visualEvent` hooks (e.g. `lights_flicker`, `intercom_hotmic`, `anomaly_shift`) → positions acoustic ripples, lighting changes, and subtle anomalous presence in the exact 3D room coordinates of the sound.
+    4. `AudioManager` `AnalyserNode` → drives subtle fluorescent light flicker and spectral waveform overlay.
 - **Head-Tracking Pipeline**:
   - **Relay Protocol**: Lightweight local WebSocket relay server (Node.js or Python) broadcasting orientation packets: `{ type: 'yaw', angle: 142.3 }`.
   - **Prototype Phase**: Smartphone running `/tracker` page using HTML5 `DeviceOrientationEvent` (alpha/compass) sending yaw over Wi-Fi WebSocket.
@@ -154,29 +168,53 @@ flowchart TD
   - If the venue loses Wi-Fi, the PWA service worker serves the cached build offline without interruption.
 
 ### 4.4 Scenario Configuration Schema (`scenario.json`)
-The experience timeline is driven by an editable JSON schema exported from the Editor:
+The experience timeline is driven by an editable JSON schema exported from the Editor, supporting procedural tones, multi-character `tts` dialogue, spatial `sample` foley, branching `triggerZones`, `holdZones`, and optional `visualEvent` hooks for the 3D spectator chamber:
 ```json
 {
   "version": "1.0",
-  "title": "Clinical Audiometric Baseline Test",
+  "title": "SCP-XXXX // Site-19 Acoustic Evaluation",
   "stages": [
     {
-      "id": "stage_01_calibration",
-      "name": "Standard Calibration",
-      "instructionVoice": "assets/audio/voice/voice_calib_01.mp3",
+      "id": "stage_01_intake_hotmic",
+      "name": "Protocol 01: D-Class Intake & Intercom Check",
+      "timeoutSeconds": 28,
+      "requireResponse": true,
       "cues": [
-        { "time": 3.5, "type": "sine", "frequency": 1000, "duration": 0.8, "azimuth": 0, "elevation": 0 },
-        { "time": 7.0, "type": "sine", "frequency": 4000, "duration": 0.8, "azimuth": 90, "elevation": 0 },
-        { "time": 11.2, "type": "sine", "frequency": 500, "duration": 0.8, "azimuth": -90, "elevation": 0 }
+        {
+          "id": "cue_101",
+          "name": "Hale (Off-Mic): Hot Mic Slip",
+          "time": 1.0,
+          "type": "tts",
+          "ttsVoice": "Charon",
+          "ttsTone": "uneasy",
+          "ttsText": "—blindfold seal is good. Wait, is the booth mic live? Elena, the red light's on—",
+          "azimuth": 25,
+          "elevation": 20,
+          "distance": 2.8,
+          "duration": 4.2,
+          "visualEvent": "intercom_hotmic"
+        },
+        {
+          "id": "cue_102",
+          "name": "Intake Confirmation Chime (880Hz)",
+          "time": 15.0,
+          "type": "sine",
+          "frequency": 880,
+          "duration": 0.6,
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1.2
+        }
       ],
-      "timeoutSeconds": 15,
-      "requireResponse": true
-    },
-    {
-      "id": "stage_02_uncanny_whisper",
-      "name": "Spatial Anomaly",
-      "cues": [
-        { "time": 2.0, "type": "sample", "file": "assets/audio/foley/whisper_behind.mp3", "azimuth": 180, "elevation": 10 }
+      "triggerZones": [
+        {
+          "id": "zone_101",
+          "name": "Confirm Readiness",
+          "startTime": 14.5,
+          "duration": 12.0,
+          "action": "jump_stage",
+          "targetStageId": "stage_02_baseline_triangulation"
+        }
       ]
     }
   ]
@@ -216,7 +254,8 @@ studio-project/
 │   │   ├── audio/
 │   │   │   ├── AudioManager.js  # AudioContext lifecycle & master bus
 │   │   │   ├── Synthesizer.js   # Procedural sine tones, Shepard tones, sub-bass
-│   │   │   └── SpatialPanner.js # HRTF 3D positioning & AudioListener yaw rotation
+│   │   │   ├── SpatialPanner.js # HRTF 3D positioning & AudioListener yaw rotation
+│   │   │   └── GeminiTTS.js     # Multi-voice Gemini TTS baker & local WAV cache
 │   │   ├── tracking/
 │   │   │   └── TrackerClient.js # WebSocket client reading head yaw angles
 │   │   └── input/
@@ -224,9 +263,10 @@ studio-project/
 │   ├── player/                  # Production experience & spectator screen runtime
 │   │   ├── index.html           # Spectator display entry point
 │   │   ├── player.js            # Scenario executor & state machine
-│   │   ├── style.css            # Dark minimalist laboratory styling
+│   │   ├── style.css            # Dark minimalist Foundation booth styling
 │   │   └── visualizer/
-│   │       └── SpectatorView.js # Canvas audio waveform & test stage display
+│   │       ├── SpectatorView.js # Telemetry overlay & spectral waveform HUD
+│   │       └── ChamberScene.js  # Three.js 3D CCTV test chamber synced to yaw, button & cues
 │   ├── editor/                  # Visual timeline & spatial sequencer tool
 │   │   ├── index.html           # Editor UI entry point
 │   │   ├── editor.js            # Visual timeline, 360° radar sequencer, JSON export
