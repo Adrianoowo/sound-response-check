@@ -10,16 +10,16 @@
 ## 1. Project Overview & Concept Vision
 
 ### 1.1 The Concept: "Site-19 Acoustic Evaluation (SCP-XXXX)"
-A psychological horror experience set inside the **SCP Foundation** universe, framed as a routine D-Class audiometric baseline screening inside an isolated containment test chamber.
+A psychological horror experience set inside the **SCP Foundation** universe, framed as a D-Class acoustic containment protocol inside an isolated test chamber.
 - The participant is **Subject D-9412**, seated inside Acoustic Test Chamber 04 wearing high-fidelity headphones and a **cognitohazard-grade blindfold equipped with passive head-tracking (X-rotation / yaw)**. In-universe, the blindfold prevents lethal or destabilizing visual exposure to whatever is inside the chamber.
-- The participant rests their finger on **exactly ONE physical tactile button** (arcade compliance switch wired via zero-delay USB encoder) to confirm stimuli and answer binary researcher prompts.
-- Above the chamber behind one-way glass, two human Foundation researchers — **Dr. Elena Vance** (Lead Researcher) and **Junior Researcher Marcus Hale** (Booth Technician) — conduct the test over an intercom.
+- **The Single Button as a Safety Latch**: The participant rests their finger on **exactly ONE physical tactile button** (arcade compliance switch wired via zero-delay USB encoder). They are told this switch cycles the chamber's **Acoustic Dampening Field**—pressing on Dr. Vance's verified intercom chime keeps them safe, while **pressing outside of a verified chime drops the barrier** for several seconds.
+- Above the chamber behind one-way glass, two human Foundation researchers — **Dr. Elena Vance** (Lead Researcher) and **Junior Researcher Marcus Hale** (Booth Technician) — conduct the protocol over an intercom.
 - **Human, Grounded Dialogue**: Rather than a robotic voice, the researchers sound like tired, bureaucratic scientists. The participant overhears hot-mic slips, off-mic murmuring between the two scientists, quiet disagreements over safety protocols, and the gradual unraveling of their composure.
-- **The Twist**: There is an invisible acoustic anomaly (**SCP-XXXX, "The Echo"**) in the chamber with the subject. The researchers cannot see it on thermal or standard cameras—they are using the blindfolded participant's ears and button responses to triangulate it. As the subject naturally turns their head, **world-locked 3D spatial audio** keeps knocks, infrasound, and whispers anchored to fixed room coordinates, until the anomaly begins mimicking both the test tones and Dr. Vance's voice directly behind the subject's chair.
+- **The Twist & Mind Games**: There is an invisible acoustic anomaly (**SCP-XXXX, "The Echo"**) in the chamber with the subject. The researchers cannot see it on thermal or standard cameras—they are using the blindfolded participant's ears and switch responses to triangulate it. Worse, SCP-XXXX understands the rule of the switch: it stalks the blindfolded subject using **world-locked 3D spatial audio** and actively plays mind games—mimicking calibration chimes off-axis, whispering urgent lies, and eventually mimicking Dr. Vance's voice directly behind the chair to **bait the participant into pressing the button when they shouldn't**.
 
 ### 1.2 Target Emotional Arc
 - **Primary Emotions**: Anticipation, Dread, Paranoia, Fear, Urgency, Doubt.
-- **Dynamic Tension**: The participant starts grounded in a believable, slightly mundane lab procedure, then slowly realizes the researchers are hiding something—and eventually loses certainty over whether the voice giving instructions is the intercom in front of them or the anomaly standing inches behind their neck.
+- **Dynamic Tension**: Every button press carries survival stakes. The participant starts grounded in a believable lab procedure, then realizes the researchers are hiding something—and eventually has to decide in total darkness whether the tone or voice telling them to press is the intercom in front of them or the anomaly standing inches behind their neck.
 
 ### 1.3 The Two Audiences (Participant vs. Spectator)
 1. **The Blindfolded Participant (Subject D-9412)**:
@@ -30,12 +30,12 @@ A psychological horror experience set inside the **SCP Foundation** universe, fr
    - Bystanders watching the installation literally assume the perspective of **Foundation staff in the observation booth**.
    - The screen is **NOT** for the participant; it is an **ambient spectator display** framed as a **live 3D CCTV / LiDAR Observation Feed** of Acoustic Test Chamber 04.
    - **Spectator Screen Aesthetic**: Minimalist, cold, low-contrast, and restrained (monochrome security-cam grey or phosphor wireframe — never a flashy gamer HUD or cheesy jump-scare display).
-   - **Live 3D Chamber Synchronization**:
+   - **Live 3D Chamber Synchronization & Static-Glitch Movement**:
      - A fixed-angle 3D rendering of the concrete test chamber (Three.js) shows a seated silhouette of D-9412 whose head rotation mirrors the live head-tracker yaw in real time.
-     - Single-button presses trigger subtle physical feedback on the desk compliance switch and telemetry LEDs.
-     - Spatial audio cues (`azimuth`, `elevation`, `distance` from `scenario.json`) map directly to 3D room coordinates so subtle acoustic ripples, fluorescent flickers, or barely visible anomalous distortions occur *in the exact spot* where the blindfolded subject hears them.
+     - Single-button presses trigger subtle physical feedback on the desk compliance switch and telemetry LEDs (including brief field-drop alerts if the subject is baited into a false press).
+     - **Static-Triggered Relocation**: The CCTV feed occasionally bursts with brief analog static/tracking tear (`cctv_static_shift` in `scenario.json`). Only during or right after these static bursts does the anomaly's faint, barely-visible distortion/shadow relocate to its new `(azimuth, distance)` room coordinate—subtle enough that spectators never get a clear "monster reveal" and the narrative stays tense and ambiguous.
      - Overlaid with subtle, sterile telemetry: Site/Chamber ID, Subject ID, Protocol Stage, reaction latency metrics, and a live spectral waveform.
-   - Observers watch the real blindfolded participant flinch, turn, hesitate, or panic while seeing the invisible threat in the 3D chamber feed, amplifying the voyeuristic tension of the installation.
+   - Observers watch the real blindfolded participant flinch, turn, hesitate, or get baited into a false press while catching barely-perceptible shifts in the 3D chamber feed.
 
 ---
 
