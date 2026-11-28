@@ -9,10 +9,10 @@
 export class TrackerClient {
   /**
    * @param {Object} options
-   * @param {string} [options.url='ws://localhost:8080'] - WebSocket server endpoint
+   * @param {string} [options.url='ws://localhost:8765'] - WebSocket server endpoint
    * @param {boolean} [options.autoConnect=false] - Whether to connect on initialization
    */
-  constructor({ url = 'ws://localhost:8080', autoConnect = false } = {}) {
+  constructor({ url = 'ws://localhost:8765', autoConnect = false } = {}) {
     this.url = url;
     this.ws = null;
     this.isConnected = false;

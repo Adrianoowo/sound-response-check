@@ -184,3 +184,9 @@ zeroBtn.addEventListener('click', () => {
     ws.send(JSON.stringify({ type: 'yaw', angle: 0 }));
   }
 });
+
+window.addEventListener('pagehide', () => {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    ws.close();
+  }
+});

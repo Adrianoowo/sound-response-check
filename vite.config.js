@@ -110,7 +110,9 @@ function geminiTtsPlugin(env) {
             return;
           }
 
-          const prompt = String(body.prompt || '').trim();
+          const cleanText = String(body.text || '').trim();
+          const cleanStyle = String(body.style || '').trim();
+          const prompt = String(body.prompt || cleanText).trim();
           if (!prompt) {
             res.statusCode = 400;
             res.setHeader('Content-Type', 'application/json');
@@ -122,6 +124,17 @@ function geminiTtsPlugin(env) {
           const model = String(body.model || 'gemini-2.5-flash-preview-tts');
           const safeId = String(body.cueId || `tts_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
 
+          const isGemini38 = model.toLowerCase().includes('3.8') && cleanText;
+          const contents = isGemini38
+            ? [{
+                role: 'user',
+                parts: [{
+                  text: cleanText,
+                  ...(cleanStyle ? { speech_metadata: { style: cleanStyle } } : {})
+                }]
+              }]
+            : [{ parts: [{ text: prompt }] }];
+
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const geminiResp = await fetch(endpoint, {
             method: 'POST',
@@ -130,7 +143,7 @@ function geminiTtsPlugin(env) {
               'x-goog-api-key': apiKey
             },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
+              contents,
               generationConfig: {
                 responseModalities: ['AUDIO'],
                 speechConfig: {
@@ -251,7 +264,7 @@ export default defineConfig(({ mode }) => {
       open: '/src/editor/index.html',
       proxy: {
         '/ws': {
-          target: 'ws://localhost:8080',
+          target: 'ws://localhost:8765',
           ws: true
         }
       }

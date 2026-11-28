@@ -9,7 +9,7 @@
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 
-const PORT = process.env.PORT || 8080;
+const PORT = process.env.PORT || 8765;
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('The Sound Response Check — Head Tracking Relay Server Running\n');

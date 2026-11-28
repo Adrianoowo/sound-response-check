@@ -1006,7 +1006,7 @@ class SpatialScenarioEditor {
         this.showToast('Disconnected from head-tracker relay.');
       } else {
         this.tracker.connect();
-        this.showToast('Connecting to head-tracker on ws://localhost:8080...');
+        this.showToast('Connecting to head-tracker on ws://localhost:8765...');
       }
     });
     this.dom.trackerStatusBadge.addEventListener('keydown', (e) => {
@@ -1051,8 +1051,8 @@ class SpatialScenarioEditor {
       const dot = this.dom.trackerStatusBadge.querySelector('.status-dot');
       if (status === 'connected') {
         dot.className = 'status-dot dot-cyan';
-        this.dom.trackerStatusText.textContent = 'TRACKER: LIVE (WS 8080)';
-        this.showToast('Connected to head-tracker relay (8080)');
+        this.dom.trackerStatusText.textContent = 'TRACKER: LIVE (WS 8765)';
+        this.showToast('Connected to head-tracker relay (8765)');
       } else if (status === 'connecting') {
         dot.className = 'status-dot dot-amber';
         this.dom.trackerStatusText.textContent = 'TRACKER: CONNECTING...';

@@ -118,11 +118,16 @@ const IDB_NAME = 'sound_response_tts_cache';
 const IDB_STORE = 'baked_wavs';
 
 /**
- * Build the inline style-directed prompt for Gemini TTS models.
- * (Gemini TTS preview models require style instructions inline in contents, not systemInstruction.)
+ * Check whether a model ID uses the Gemini 3.8 TTS schema (verbatim text + speech_metadata.style).
  */
-export function buildTtsPrompt({ text = '', tone = 'clinical', pace = 'normal', stylePrompt = '' } = {}) {
-  const cleanText = String(text || '').trim();
+export function isGemini38TtsModel(model = '') {
+  return String(model).toLowerCase().includes('3.8');
+}
+
+/**
+ * Combine tone, pace, and custom stylePrompt into a single style direction string.
+ */
+export function buildTtsStyle({ tone = 'clinical', pace = 'normal', stylePrompt = '' } = {}) {
   const toneEntry = GEMINI_TTS_TONES.find(t => t.id === tone);
   const paceEntry = GEMINI_TTS_PACES.find(p => p.id === pace);
 
@@ -138,11 +143,63 @@ export function buildTtsPrompt({ text = '', tone = 'clinical', pace = 'normal', 
     directives.push(extra);
   }
 
-  if (directives.length === 0) {
+  return directives.join(', ');
+}
+
+/**
+ * Build the inline style-directed prompt for legacy Gemini 2.5 TTS models.
+ * (Gemini 3.8 TTS models receive verbatim text + speech_metadata.style instead.)
+ */
+export function buildTtsPrompt({ text = '', tone = 'clinical', pace = 'normal', stylePrompt = '' } = {}) {
+  const cleanText = String(text || '').trim();
+  const style = buildTtsStyle({ tone, pace, stylePrompt });
+
+  if (!style) {
     return cleanText;
   }
 
-  return `Say the following ${directives.join(', ')}:\n${cleanText}`;
+  return `Say ${style}: ${cleanText}`;
+}
+
+/**
+ * Build the Gemini generateContent request body for either 2.5 or 3.8 TTS models.
+ */
+export function buildTtsRequestBody({
+  text = '',
+  voice = 'Kore',
+  tone = 'clinical',
+  pace = 'normal',
+  stylePrompt = '',
+  model = DEFAULT_TTS_MODEL
+} = {}) {
+  const cleanText = String(text || '').trim();
+  const style = buildTtsStyle({ tone, pace, stylePrompt });
+
+  let contents;
+  if (isGemini38TtsModel(model)) {
+    const part = { text: cleanText };
+    if (style) {
+      part.speech_metadata = { style };
+    }
+    contents = [{ role: 'user', parts: [part] }];
+  } else {
+    const prompt = buildTtsPrompt({ text: cleanText, tone, pace, stylePrompt });
+    contents = [{ parts: [{ text: prompt }] }];
+  }
+
+  return {
+    contents,
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName: voice
+          }
+        }
+      }
+    }
+  };
 }
 
 /**
@@ -432,6 +489,7 @@ export class GeminiTTSService {
 
     await this.checkServerStatus();
 
+    const style = buildTtsStyle({ tone, pace, stylePrompt });
     const prompt = buildTtsPrompt({ text: cleanText, tone, pace, stylePrompt });
 
     // Path 1: Vite dev server middleware (saves real WAV to public/assets/audio/tts/)
@@ -441,6 +499,8 @@ export class GeminiTTSService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cueId,
+          text: cleanText,
+          style,
           prompt,
           voice,
           model,
@@ -475,19 +535,9 @@ export class GeminiTTSService {
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey
       },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: voice
-              }
-            }
-          }
-        }
-      })
+      body: JSON.stringify(
+        buildTtsRequestBody({ text: cleanText, voice, tone, pace, stylePrompt, model })
+      )
     });
 
     const data = await resp.json().catch(() => ({}));
