@@ -57,12 +57,12 @@ function ensureWavBuffer(rawBuf, mimeType = '') {
   return pcmBufferToWavBuffer(rawBuf, sampleRate, 1, 16);
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolveBody, rejectBody) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 2 * 1024 * 1024) {
+      if (raw.length > maxBytes) {
         rejectBody(new Error('Request body too large'));
       }
     });
@@ -382,6 +382,33 @@ function trackerQrPlugin() {
         res.statusCode = result.ok ? 200 : 500;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(result));
+      });
+
+      server.middlewares.use('/__scenario/save', async (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+          return;
+        }
+        try {
+          const scenario = await readJsonBody(req, 10 * 1024 * 1024);
+          if (!scenario || !Array.isArray(scenario.stages)) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: false, error: 'Invalid scenario JSON: missing stages array.' }));
+            return;
+          }
+          const targetPath = resolve(__dirname, 'public/scenario.json');
+          fs.mkdirSync(resolve(__dirname, 'public'), { recursive: true });
+          fs.writeFileSync(targetPath, JSON.stringify(scenario, null, 2) + '\n', 'utf8');
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: true, path: 'public/scenario.json' }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: err.message || 'Failed to save public/scenario.json' }));
+        }
       });
 
       server.middlewares.use('/src/tracker/index.html', (_req, res) => {

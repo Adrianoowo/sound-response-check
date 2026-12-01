@@ -255,6 +255,7 @@ class SpatialScenarioEditor {
       presetsDropdown: document.getElementById('presetsDropdown'),
       btnImportJson: document.getElementById('btnImportJson'),
       jsonFileInput: document.getElementById('jsonFileInput'),
+      btnSaveJson: document.getElementById('btnSaveJson'),
       btnExportJson: document.getElementById('btnExportJson'),
       btnViewJson: document.getElementById('btnViewJson'),
       masterVolumeSlider: document.getElementById('masterVolumeSlider'),
@@ -948,6 +949,10 @@ class SpatialScenarioEditor {
       this.dom.jsonFileInput.value = '';
     });
 
+    this.dom.btnSaveJson?.addEventListener('click', () => {
+      this.saveScenarioToServer();
+    });
+
     this.dom.btnExportJson.addEventListener('click', () => {
       this.exportJsonFile();
     });
@@ -1211,6 +1216,13 @@ class SpatialScenarioEditor {
       const isUndoKey = (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z') && !e.shiftKey;
       const isRedoKey = ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || e.key === 'y' || e.key === 'Y')) ||
                         ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z'));
+
+      const isSaveKey = (e.ctrlKey || e.metaKey) && (e.code === 'KeyS' || e.key === 's' || e.key === 'S');
+      if (isSaveKey) {
+        e.preventDefault();
+        this.saveScenarioToServer();
+        return;
+      }
 
       if (isUndoKey) {
         if (!isTextInput) {
@@ -4226,6 +4238,43 @@ class SpatialScenarioEditor {
   // ===================================================================
   // Scenario Export & Modal Management
   // ===================================================================
+
+  async saveScenarioToServer() {
+    if (!this.scenario) return;
+    const validation = validateScenario(this.scenario);
+    if (!validation.valid) {
+      alert('Cannot save invalid scenario:\n• ' + validation.errors.join('\n• '));
+      return;
+    }
+
+    this.saveDraft();
+    const btn = this.dom.btnSaveJson;
+    const origText = btn ? btn.textContent : 'SAVE JSON';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'SAVING…';
+    }
+
+    try {
+      const res = await fetch('/__scenario/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.scenario)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      this.showToast('Saved directly to public/scenario.json');
+    } catch (err) {
+      this.showToast(`Direct save unavailable (${err.message}). Use EXPORT to download.`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  }
 
   exportJsonFile() {
     if (!this.scenario) return;
