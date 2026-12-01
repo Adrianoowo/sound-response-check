@@ -1643,6 +1643,80 @@ body.dark-theme {
   gap: 8px;
 }
 
+/* Tracker QR Connection Mode Toggle */
+.tracker-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.tracker-mode-btn {
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tracker-mode-btn:hover {
+  color: #e2e8f0;
+}
+
+.tracker-mode-btn.active {
+  background: rgba(0, 229, 255, 0.14);
+  border-color: rgba(0, 229, 255, 0.5);
+  color: #00e5ff;
+}
+
+.tracker-qr-frame {
+  position: relative;
+  background: #ffffff;
+  padding: 12px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 244px;
+  min-height: 244px;
+  box-sizing: border-box;
+}
+
+.tracker-qr-loading {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: rgba(10, 12, 16, 0.92);
+  color: #00e5ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.tracker-qr-loading.hidden {
+  display: none;
+}
+
+.tracker-qr-loading.error {
+  color: #f87171;
+}
+
 /* Toast */
 .toast {
   position: fixed;

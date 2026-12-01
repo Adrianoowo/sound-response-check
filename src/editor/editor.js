@@ -242,6 +242,12 @@ class SpatialScenarioEditor {
       chkHideTrackerQrStartup: document.getElementById('chkHideTrackerQrStartup'),
       trackerQrCanvas: document.getElementById('trackerQrCanvas'),
       trackerQrUrl: document.getElementById('trackerQrUrl'),
+      btnTrackerModePrivate: document.getElementById('btnTrackerModePrivate'),
+      btnTrackerModePublic: document.getElementById('btnTrackerModePublic'),
+      trackerQrDesc: document.getElementById('trackerQrDesc'),
+      trackerQrHint: document.getElementById('trackerQrHint'),
+      trackerQrLoading: document.getElementById('trackerQrLoading'),
+      trackerQrLoadingText: document.getElementById('trackerQrLoadingText'),
       btnUndo: document.getElementById('btnUndo'),
       btnRedo: document.getElementById('btnRedo'),
       btnNewScenario: document.getElementById('btnNewScenario'),
@@ -1036,6 +1042,8 @@ class SpatialScenarioEditor {
     this.dom.chkHideTrackerQrStartup?.addEventListener('change', (e) => {
       localStorage.setItem('hideTrackerQrOnStartup', e.target.checked ? 'true' : 'false');
     });
+    this.dom.btnTrackerModePrivate?.addEventListener('click', () => this.setTrackerQrMode('private'));
+    this.dom.btnTrackerModePublic?.addEventListener('click', () => this.setTrackerQrMode('public'));
 
     // Head tracker client callbacks
     this.tracker.onYawChange((yaw) => {
@@ -4573,6 +4581,9 @@ class SpatialScenarioEditor {
   }
 
   async initTrackerQrPopup() {
+    this.trackerQrMode = localStorage.getItem('trackerQrMode') === 'public' ? 'public' : 'private';
+    this._trackerQrRenderSeq = 0;
+
     const hideOnStartup = localStorage.getItem('hideTrackerQrOnStartup') === 'true';
     if (this.dom.chkHideTrackerQrStartup) {
       this.dom.chkHideTrackerQrStartup.checked = hideOnStartup;
@@ -4582,20 +4593,83 @@ class SpatialScenarioEditor {
     }
   }
 
-  async openTrackerQrModal() {
-    if (!this.dom.trackerQrModal) return;
+  async setTrackerQrMode(mode) {
+    this.trackerQrMode = mode === 'public' ? 'public' : 'private';
+    localStorage.setItem('trackerQrMode', this.trackerQrMode);
+    await this.renderTrackerQrForMode(this.trackerQrMode);
+  }
 
-    let trackerUrl = `${window.location.origin}/src/tracker/index.html`;
-    try {
-      const res = await fetch('/__tracker-info');
-      if (res.ok) {
-        const info = await res.json();
-        if (info?.url) trackerUrl = info.url;
-      }
-    } catch {
-      // Fallback to current origin if not running under Vite dev server
+  async renderTrackerQrForMode(mode) {
+    const seq = ++this._trackerQrRenderSeq;
+    const isPublic = mode === 'public';
+
+    this.dom.btnTrackerModePrivate?.classList.toggle('active', !isPublic);
+    this.dom.btnTrackerModePublic?.classList.toggle('active', isPublic);
+
+    if (this.dom.trackerQrDesc) {
+      this.dom.trackerQrDesc.textContent = isPublic
+        ? 'Scan this QR code from any network (eduroam, public Wi-Fi, or mobile data) via Cloudflare Tunnel:'
+        : 'Scan this QR code with your phone camera (on the same Wi-Fi or hotspot) to open the head tracker:';
+    }
+    if (this.dom.trackerQrHint) {
+      this.dom.trackerQrHint.innerHTML = isPublic
+        ? 'Uses a valid HTTPS tunnel — no certificate warning needed. Tap <strong>START TRACKING</strong>.'
+        : 'Accept the self-signed HTTPS warning on your phone, then tap <strong>START TRACKING</strong>.';
     }
 
+    const setLoading = (visible, text = '', isError = false) => {
+      if (!this.dom.trackerQrLoading) return;
+      this.dom.trackerQrLoading.classList.toggle('hidden', !visible);
+      this.dom.trackerQrLoading.classList.toggle('error', isError);
+      if (this.dom.trackerQrLoadingText && text) {
+        this.dom.trackerQrLoadingText.textContent = text;
+      }
+    };
+
+    let trackerUrl = `${window.location.origin}/src/tracker/index.html`;
+
+    if (isPublic) {
+      setLoading(true, 'Starting Cloudflare tunnel…');
+      if (this.dom.trackerQrUrl) this.dom.trackerQrUrl.textContent = 'Starting public tunnel…';
+      if (this.dom.btnCopyTrackerQrUrl) this.dom.btnCopyTrackerQrUrl.disabled = true;
+
+      try {
+        const res = await fetch('/__tracker-tunnel/start', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (seq !== this._trackerQrRenderSeq) return;
+
+        if (!res.ok || !data?.ok || !data?.url) {
+          const msg = data?.error || 'Could not start Cloudflare tunnel. Make sure Vite dev server is running.';
+          setLoading(true, msg, true);
+          if (this.dom.trackerQrUrl) this.dom.trackerQrUrl.textContent = msg;
+          return;
+        }
+        trackerUrl = data.url;
+      } catch {
+        if (seq !== this._trackerQrRenderSeq) return;
+        const msg = 'Public tunnel requires running via Vite dev server (npm run dev).';
+        setLoading(true, msg, true);
+        if (this.dom.trackerQrUrl) this.dom.trackerQrUrl.textContent = msg;
+        return;
+      }
+    } else {
+      setLoading(false);
+      try {
+        const res = await fetch('/__tracker-info');
+        if (res.ok) {
+          const info = await res.json();
+          if (seq !== this._trackerQrRenderSeq) return;
+          if (info?.localUrl || info?.url) trackerUrl = info.localUrl || info.url;
+        }
+      } catch {
+        // Fallback to current origin if not running under Vite dev server
+      }
+    }
+
+    if (seq !== this._trackerQrRenderSeq) return;
+
+    setLoading(false);
+    if (this.dom.btnCopyTrackerQrUrl) this.dom.btnCopyTrackerQrUrl.disabled = false;
     if (this.dom.trackerQrUrl) {
       this.dom.trackerQrUrl.textContent = trackerUrl;
     }
@@ -4607,8 +4681,12 @@ class SpatialScenarioEditor {
         color: { dark: '#0a0c10', light: '#ffffff' }
       });
     }
+  }
 
+  async openTrackerQrModal() {
+    if (!this.dom.trackerQrModal) return;
     this.dom.trackerQrModal.classList.remove('hidden');
+    await this.renderTrackerQrForMode(this.trackerQrMode || 'private');
   }
 
   closeTrackerQrModal() {

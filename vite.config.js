@@ -1,9 +1,11 @@
 import fs from 'fs';
 import os from 'os';
+import { spawn } from 'child_process';
 import { resolve, join } from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import QRCode from 'qrcode';
+import { bin as cloudflaredBin, install as installCloudflared } from 'cloudflared';
 
 function getLanIPv4Addresses() {
   const interfaces = os.networkInterfaces();
@@ -206,6 +208,23 @@ function geminiTtsPlugin(env) {
 }
 
 function trackerQrPlugin() {
+  let tunnelProc = null;
+  let tunnelState = { status: 'idle', url: null, error: null };
+  let tunnelStartPromise = null;
+
+  const stopTunnel = () => {
+    const proc = tunnelProc;
+    tunnelProc = null;
+    tunnelStartPromise = null;
+    tunnelState = { status: 'idle', url: null, error: null };
+    if (!proc || proc.killed) return;
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+
   return {
     name: 'tracker-qr-plugin',
     configureServer(server) {
@@ -214,15 +233,155 @@ function trackerQrPlugin() {
         const protocol = server.config.server.https ? 'https' : 'http';
         const ips = getLanIPv4Addresses();
         const host = ips[0] || 'localhost';
+        const localUrl = `${protocol}://${host}:${port}/src/tracker/index.html`;
         return {
-          url: `${protocol}://${host}:${port}/src/tracker/index.html`,
-          ips
+          url: localUrl,
+          localUrl,
+          ips,
+          tunnel: { ...tunnelState }
         };
       };
+
+      const startTunnel = () => {
+        if (tunnelState.status === 'ready' && tunnelState.url) {
+          return Promise.resolve({ ok: true, ...tunnelState });
+        }
+        if (tunnelStartPromise) {
+          return tunnelStartPromise;
+        }
+
+        const port = server.config.server.port || 3000;
+        const protocol = server.config.server.https ? 'https' : 'http';
+        const targetUrl = `${protocol}://localhost:${port}`;
+
+        tunnelState = { status: 'starting', url: null, error: null };
+
+        tunnelStartPromise = (async () => {
+          const fallbackBin = join(
+            os.tmpdir(),
+            `sound-response-check-cloudflared${process.platform === 'win32' ? '.exe' : ''}`
+          );
+          let binPath = fs.existsSync(cloudflaredBin) ? cloudflaredBin : fallbackBin;
+
+          if (!fs.existsSync(binPath)) {
+            try {
+              await installCloudflared(binPath);
+            } catch (err) {
+              const errState = {
+                status: 'error',
+                url: null,
+                error: `Failed to download cloudflared: ${err.message}`
+              };
+              tunnelState = errState;
+              tunnelStartPromise = null;
+              return { ok: false, ...errState };
+            }
+          }
+
+          return await new Promise((resolveStart) => {
+            let settled = false;
+            let capturedOrigin = null;
+
+            const finish = (ok, nextState) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeoutId);
+              tunnelState = nextState;
+              tunnelStartPromise = null;
+              resolveStart({ ok, ...nextState });
+            };
+
+            const args = ['tunnel', '--protocol', 'http2', '--no-tls-verify', '--url', targetUrl];
+            const child = spawn(binPath, args, {
+              stdio: ['ignore', 'pipe', 'pipe']
+            });
+            tunnelProc = child;
+
+            const timeoutId = setTimeout(() => {
+              if (!settled) {
+                if (capturedOrigin) {
+                  finish(true, {
+                    status: 'ready',
+                    url: `${capturedOrigin}/src/tracker/index.html`,
+                    error: null
+                  });
+                } else {
+                  stopTunnel();
+                  finish(false, {
+                    status: 'error',
+                    url: null,
+                    error: 'Timed out starting Cloudflare tunnel.'
+                  });
+                }
+              }
+            }, 30000);
+
+            const handleChunk = (chunk) => {
+              const text = chunk.toString('utf8');
+
+              if (!capturedOrigin) {
+                const match = text.match(/https:\/\/(?!api\.)[a-z0-9]+-[a-z0-9-]+\.trycloudflare\.com/i);
+                if (match) {
+                  capturedOrigin = match[0];
+                }
+              }
+
+              if (capturedOrigin && /Registered tunnel connection/i.test(text)) {
+                const tunnelUrl = `${capturedOrigin}/src/tracker/index.html`;
+                console.log(`\n[Head Tracker] Public Wi-Fi Tunnel ready: ${tunnelUrl}\n`);
+                finish(true, { status: 'ready', url: tunnelUrl, error: null });
+              }
+            };
+
+            child.stdout?.on('data', handleChunk);
+            child.stderr?.on('data', handleChunk);
+
+            child.on('error', (err) => {
+              tunnelProc = null;
+              finish(false, {
+                status: 'error',
+                url: null,
+                error: `Failed to launch cloudflared: ${err.message}`
+              });
+            });
+
+            child.on('exit', (code) => {
+              if (tunnelProc === child) tunnelProc = null;
+              if (!settled) {
+                finish(false, {
+                  status: 'error',
+                  url: null,
+                  error: `cloudflared exited with code ${code ?? 'unknown'}.`
+                });
+              } else if (tunnelState.status === 'ready') {
+                tunnelState = { status: 'idle', url: null, error: null };
+              }
+            });
+          });
+        })();
+
+        return tunnelStartPromise;
+      };
+
+      server.httpServer?.once('close', stopTunnel);
+      process.once('exit', stopTunnel);
 
       server.middlewares.use('/__tracker-info', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(getTrackerUrl()));
+      });
+
+      server.middlewares.use('/__tracker-tunnel/start', async (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+          return;
+        }
+        const result = await startTunnel();
+        res.statusCode = result.ok ? 200 : 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(result));
       });
 
       server.middlewares.use('/src/tracker/index.html', (_req, res) => {
