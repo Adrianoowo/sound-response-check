@@ -6,12 +6,14 @@
  */
 
 const wsStatusEl = document.getElementById('wsStatus');
+const wakeLockStatusEl = document.getElementById('wakeLockStatus');
 const yawReadoutEl = document.getElementById('yawReadout');
 const connectBtn = document.getElementById('connectBtn');
 const zeroBtn = document.getElementById('zeroBtn');
 const sensorHintEl = document.getElementById('sensorHint');
 
 let ws = null;
+let wakeLock = null;
 let isStreaming = false;
 let hasReceivedSensorData = false;
 let rawHeading = 0;
@@ -35,6 +37,56 @@ function setStatus(text, state = '') {
   wsStatusEl.className = `tracker-status ${state}`.trim();
 }
 
+function setWakeLockStatus(text, state = '') {
+  if (!wakeLockStatusEl) return;
+  wakeLockStatusEl.textContent = text;
+  wakeLockStatusEl.className = `tracker-status ${state}`.trim();
+}
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator)) {
+    setWakeLockStatus('SCREEN: WAKE LOCK UNSUPPORTED', 'error');
+    return;
+  }
+  if (document.visibilityState !== 'visible' || wakeLock) {
+    return;
+  }
+  try {
+    const sentinel = await navigator.wakeLock.request('screen');
+    // If the WebSocket closed while the request was pending, release immediately
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      await sentinel.release();
+      return;
+    }
+    wakeLock = sentinel;
+    setWakeLockStatus('SCREEN: AWAKE (LOCKED)', 'connected');
+    sentinel.addEventListener('release', () => {
+      if (wakeLock === sentinel) {
+        wakeLock = null;
+        setWakeLockStatus('SCREEN: AUTO');
+      }
+    });
+  } catch (err) {
+    wakeLock = null;
+    setWakeLockStatus(`SCREEN: WAKE LOCK BLOCKED (${err.name})`, 'error');
+  }
+}
+
+async function releaseWakeLock() {
+  if (!wakeLock) {
+    setWakeLockStatus('SCREEN: AUTO');
+    return;
+  }
+  const sentinel = wakeLock;
+  wakeLock = null;
+  try {
+    await sentinel.release();
+  } catch {
+    // Ignore release errors if already released
+  }
+  setWakeLockStatus('SCREEN: AUTO');
+}
+
 function normalizeAngle(deg) {
   let a = deg % 360;
   if (a > 180) a -= 360;
@@ -56,11 +108,13 @@ function connectWebSocket() {
 
   ws.onopen = () => {
     setStatus('WS: CONNECTED', 'connected');
+    acquireWakeLock();
   };
 
   ws.onclose = () => {
     setStatus('WS: DISCONNECTED');
     ws = null;
+    releaseWakeLock();
   };
 
   ws.onerror = () => {
@@ -185,7 +239,14 @@ zeroBtn.addEventListener('click', () => {
   }
 });
 
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ws && ws.readyState === WebSocket.OPEN) {
+    acquireWakeLock();
+  }
+});
+
 window.addEventListener('pagehide', () => {
+  releaseWakeLock();
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     ws.close();
   }

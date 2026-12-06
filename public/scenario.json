@@ -117,7 +117,7 @@
       "id": "stage_01_nothing_pressed",
       "name": "Protocol 01a: No button press",
       "instructionText": "Hot-mic slip from Marcus, then Elena explains the simple rule: press ONLY on her front-speaker tone to keep the door latch locked. Pressing early drops the latch.",
-      "timeoutSeconds": 20,
+      "timeoutSeconds": 15,
       "requireResponse": true,
       "expectedResponseWindow": {
         "minLatencyMs": 150,
@@ -171,6 +171,20 @@
           "distance": 1.1,
           "gain": 0.68,
           "expectResponse": true
+        },
+        {
+          "id": "cue_1796128649112_1_tnmn",
+          "name": "⚡ Stage Jump Cue",
+          "time": 13.4,
+          "type": "trigger",
+          "duration": 0.5,
+          "azimuth": 0,
+          "elevation": 0,
+          "distance": 1,
+          "gain": 0.75,
+          "targetStageId": "stage_01_nothing_pressed",
+          "triggerCondition": "immediate",
+          "triggerAction": "jump_stage"
         }
       ],
       "triggerZones": [
