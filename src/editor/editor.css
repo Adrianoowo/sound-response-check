@@ -861,6 +861,19 @@ body.dark-theme {
   box-shadow: 0 0 20px #10b981, inset 0 0 10px rgba(16, 185, 129, 0.5);
 }
 
+.timeline-hold-zone.playback-validated {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.75), inset 0 0 10px rgba(251, 191, 36, 0.35);
+}
+
+.form-hint {
+  display: block;
+  font-size: 10px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
 .timeline-hold-zone:active {
   cursor: grabbing;
 }

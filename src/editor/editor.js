@@ -137,6 +137,16 @@ export function validateScenario(scenario) {
               warnings.push(`[${sName} -> ${zName}]: targetStageId "${zone.targetStageId}" not found in scenario`);
             }
           }
+          if (zone.jumpTiming && !['immediate', 'on_trigger', 'at_end'].includes(zone.jumpTiming)) {
+            warnings.push(`[${sName} -> ${zName}]: unknown jumpTiming "${zone.jumpTiming}"`);
+          }
+          if (zone.action === 'jump_stage' && zone.jumpTiming === 'on_trigger' && zone.jumpTriggerId) {
+            const hasTriggerCue = Array.isArray(stage.cues) && stage.cues.some(c => c.type === 'trigger' && c.id === zone.jumpTriggerId);
+            const hasTriggerZone = Array.isArray(stage.triggerZones) && stage.triggerZones.some(z => z.id === zone.jumpTriggerId);
+            if (!hasTriggerCue && !hasTriggerZone) {
+              warnings.push(`[${sName} -> ${zName}]: jumpTriggerId "${zone.jumpTriggerId}" not found in stage triggers`);
+            }
+          }
         });
       }
     });
@@ -184,6 +194,7 @@ class SpatialScenarioEditor {
     this.activeHoldCompletionTimer = null;
     this.currentActiveHoldZone = null;
     this.activeHoldSuccess = false;
+    this.validatedHoldZoneIds = new Set();
 
     // Transport & Playback State
     this.isPlaying = false;
@@ -411,6 +422,10 @@ class SpatialScenarioEditor {
       holdZoneActionSelect: document.getElementById('holdZoneActionSelect'),
       holdZoneTargetStageRow: document.getElementById('holdZoneTargetStageRow'),
       holdZoneTargetStageSelect: document.getElementById('holdZoneTargetStageSelect'),
+      holdZoneJumpTimingRow: document.getElementById('holdZoneJumpTimingRow'),
+      holdZoneJumpTimingSelect: document.getElementById('holdZoneJumpTimingSelect'),
+      holdZoneJumpTriggerRow: document.getElementById('holdZoneJumpTriggerRow'),
+      holdZoneJumpTriggerSelect: document.getElementById('holdZoneJumpTriggerSelect'),
       holdZonePromptInput: document.getElementById('holdZonePromptInput'),
       holdSoundTypeSelect: document.getElementById('holdSoundTypeSelect'),
       holdSoundFreqRow: document.getElementById('holdSoundFreqRow'),
@@ -649,6 +664,7 @@ class SpatialScenarioEditor {
       }
       this.currentActiveHoldZone = null;
       this.activeHoldSuccess = false;
+      this.validatedHoldZoneIds.clear();
 
       this._initialScenarioLoaded = true;
       this.scenario = JSON.parse(JSON.stringify(snapshot.scenario));
@@ -748,12 +764,24 @@ class SpatialScenarioEditor {
     this.synth.stopAll();
     this.activeCueVoices.clear();
     this.button.clearActiveCue();
+    if (this.activeHoldCompletionTimer) {
+      clearTimeout(this.activeHoldCompletionTimer);
+      this.activeHoldCompletionTimer = null;
+    }
+    if (this.activeHoldSoundVoice) {
+      try { this.activeHoldSoundVoice.stop(); } catch (e) {}
+      this.activeHoldSoundVoice = null;
+    }
+    this.currentActiveHoldZone = null;
+    this.activeHoldSuccess = false;
+    this.validatedHoldZoneIds.clear();
 
     this.currentStageIndex = targetIdx;
     this.playheadTime = 0.0;
     this.triggeredCuesInPlayback.clear();
     this.selectedCueId = null;
     this.selectedTriggerZoneId = null;
+    this.selectedHoldZoneId = null;
     this.selectedZoneType = null;
 
     this.renderStagesList();
@@ -1368,6 +1396,10 @@ class SpatialScenarioEditor {
     this.pausePlayback();
     this.playheadTime = 0.0;
     this.triggeredCuesInPlayback.clear();
+    this.validatedHoldZoneIds.clear();
+    document.querySelectorAll('.timeline-hold-zone.playback-validated').forEach(el => {
+      el.classList.remove('playback-validated');
+    });
     this.updatePlayheadPosition();
     this.updateTimecodeDisplay();
   }
@@ -1416,15 +1448,32 @@ class SpatialScenarioEditor {
       });
     }
 
-    // Check for hold zones under playhead
+    // Check for hold zones under playhead (and handle 'at_end' validated jumps)
     if (stage.holdZones && Array.isArray(stage.holdZones)) {
-      stage.holdZones.forEach(zone => {
-        const inZone = this.playheadTime >= zone.startTime && this.playheadTime <= (zone.startTime + zone.duration);
+      for (const zone of stage.holdZones) {
+        const zStart = zone.startTime || 0;
+        const zEnd = zStart + (zone.duration || 0);
+        const inZone = this.playheadTime >= zStart && this.playheadTime <= zEnd;
+        const isValidated = this.validatedHoldZoneIds.has(zone.id);
         const zoneEl = document.querySelector(`.timeline-hold-zone[data-zone-id="${zone.id}"]`);
         if (zoneEl) {
           zoneEl.classList.toggle('playback-active', inZone);
+          zoneEl.classList.toggle('playback-validated', isValidated);
         }
-      });
+
+        if (
+          isValidated &&
+          zone.action === 'jump_stage' &&
+          zone.jumpTiming === 'at_end' &&
+          zone.targetStageId &&
+          this.playheadTime >= zEnd
+        ) {
+          this.setReactionStatus('HOLD JUMP', `Hold "${zone.name}" ended — jumping to ${zone.targetStageId}`);
+          this.showToast(`Hold duration ended: jumping to ${zone.targetStageId}`);
+          this.jumpToStage(zone.targetStageId);
+          return;
+        }
+      }
     }
 
     // Check for end of stage timeout
@@ -1432,6 +1481,7 @@ class SpatialScenarioEditor {
       if (this.playbackLoop) {
         this.playheadTime = 0.0;
         this.triggeredCuesInPlayback.clear();
+        this.validatedHoldZoneIds.clear();
       } else {
         this.playheadTime = stage.timeoutSeconds;
         this.stopPlayback();
@@ -1450,9 +1500,14 @@ class SpatialScenarioEditor {
 
   triggerPlaybackCue(cue) {
     if (cue.type === 'trigger') {
-      if (cue.triggerCondition === 'immediate' && cue.targetStageId) {
-        this.jumpToStage(cue.targetStageId);
-        return;
+      if (cue.triggerCondition === 'immediate') {
+        if (this.tryTriggerValidatedHoldJump(cue.id, cue.name || cue.id)) {
+          return;
+        }
+        if (cue.targetStageId) {
+          this.jumpToStage(cue.targetStageId);
+          return;
+        }
       }
       if (cue.triggerCondition === 'on_response') {
         this.button.setActiveCue(cue, performance.now());
@@ -1507,6 +1562,10 @@ class SpatialScenarioEditor {
     // Stop active synth voices when seeking to prevent audio hanging
     this.synth.stopAll();
     this.activeCueVoices.clear();
+    this.validatedHoldZoneIds.clear();
+    document.querySelectorAll('.timeline-hold-zone.playback-validated').forEach(el => {
+      el.classList.remove('playback-validated');
+    });
 
     // Filter triggered cues that are ahead of seek time
     if (stage && stage.cues) {
@@ -1979,12 +2038,17 @@ class SpatialScenarioEditor {
 
         const minHoldSec = zone.minHoldTime !== undefined ? zone.minHoldTime : (zone.minHoldMs ? zone.minHoldMs / 1000 : 1.0);
         const soundTag = (zone.holdSoundType && zone.holdSoundType !== 'none') ? `🎵 ${zone.holdSoundType}` : '🔇 silent';
+        let jumpBadge = '';
+        if (zone.action === 'jump_stage') {
+          const jt = zone.jumpTiming || 'immediate';
+          jumpBadge = jt === 'on_trigger' ? ' · 🔗 On Trigger' : (jt === 'at_end' ? ' · ⏭ At End' : ' · ⚡ Now');
+        }
 
         zoneEl.innerHTML = `
           <div class="zone-handle zone-handle-left" title="Drag to adjust Start Time"></div>
           <div class="zone-content">
             <span class="hold-zone-tag">⏳ ${zone.name || 'HOLD ZONE'}</span>
-            <span class="hold-zone-timing">HOLD ≥ ${minHoldSec}s · ${soundTag}</span>
+            <span class="hold-zone-timing">HOLD ≥ ${minHoldSec}s${jumpBadge} · ${soundTag}</span>
           </div>
           <div class="zone-handle zone-handle-right" title="Drag to adjust Duration"></div>
         `;
@@ -2504,6 +2568,8 @@ class SpatialScenarioEditor {
       minHoldMs: 1000,
       action: 'jump_stage',
       targetStageId: this.getNextStageId(),
+      jumpTiming: 'immediate',
+      jumpTriggerId: '',
       prompt: 'Hold the button continuously to charge / stabilize',
       holdSoundType: 'sine',
       holdSoundFreq: 440,
@@ -2583,6 +2649,52 @@ class SpatialScenarioEditor {
       this.dom.holdZoneTargetStageRow.classList.toggle('hidden', zone.action !== 'jump_stage');
     }
 
+    const jumpTiming = zone.jumpTiming || 'immediate';
+    if (this.dom.holdZoneJumpTimingSelect) {
+      this.dom.holdZoneJumpTimingSelect.value = jumpTiming;
+    }
+    if (this.dom.holdZoneJumpTimingRow) {
+      this.dom.holdZoneJumpTimingRow.classList.toggle('hidden', zone.action !== 'jump_stage');
+    }
+
+    if (this.dom.holdZoneJumpTriggerSelect) {
+      const stage = this.getCurrentStage();
+      this.dom.holdZoneJumpTriggerSelect.innerHTML = '';
+
+      const anyOpt = document.createElement('option');
+      anyOpt.value = '';
+      anyOpt.textContent = 'Any Trigger in This Stage';
+      this.dom.holdZoneJumpTriggerSelect.appendChild(anyOpt);
+
+      if (stage) {
+        if (Array.isArray(stage.cues)) {
+          stage.cues
+            .filter(c => c.type === 'trigger')
+            .forEach(c => {
+              const opt = document.createElement('option');
+              opt.value = c.id;
+              opt.textContent = `⚡ Cue: ${c.name || c.id} (${(c.time || 0).toFixed(1)}s)`;
+              if (c.id === zone.jumpTriggerId) opt.selected = true;
+              this.dom.holdZoneJumpTriggerSelect.appendChild(opt);
+            });
+        }
+        if (Array.isArray(stage.triggerZones)) {
+          stage.triggerZones.forEach(tz => {
+            const opt = document.createElement('option');
+            opt.value = tz.id;
+            const tEnd = ((tz.startTime || 0) + (tz.duration || 0)).toFixed(1);
+            opt.textContent = `⛶ Zone: ${tz.name || tz.id} (${(tz.startTime || 0).toFixed(1)}s–${tEnd}s)`;
+            if (tz.id === zone.jumpTriggerId) opt.selected = true;
+            this.dom.holdZoneJumpTriggerSelect.appendChild(opt);
+          });
+        }
+      }
+      this.dom.holdZoneJumpTriggerSelect.value = zone.jumpTriggerId || '';
+    }
+    if (this.dom.holdZoneJumpTriggerRow) {
+      this.dom.holdZoneJumpTriggerRow.classList.toggle('hidden', zone.action !== 'jump_stage' || jumpTiming !== 'on_trigger');
+    }
+
     if (this.dom.holdZonePromptInput) {
       this.dom.holdZonePromptInput.value = zone.prompt || '';
     }
@@ -2607,7 +2719,10 @@ class SpatialScenarioEditor {
     }
 
     if (this.dom.cueSelectionSummary) {
-      this.dom.cueSelectionSummary.innerHTML = `<strong>HOLD ZONE: ${zone.name || zone.id}</strong> · Start: ${zone.startTime}s · Duration: ${zone.duration}s · Min Hold: ${minHold}s · Sound: ${soundType}`;
+      const jumpLabel = zone.action === 'jump_stage'
+        ? ` · Jump: ${jumpTiming === 'on_trigger' ? 'On Trigger' : (jumpTiming === 'at_end' ? 'At End' : 'Immediate')}`
+        : '';
+      this.dom.cueSelectionSummary.innerHTML = `<strong>HOLD ZONE: ${zone.name || zone.id}</strong> · Start: ${zone.startTime}s · Duration: ${zone.duration}s · Min Hold: ${minHold}s${jumpLabel} · Sound: ${soundType}`;
     }
   }
 
@@ -3362,9 +3477,29 @@ class SpatialScenarioEditor {
         const zone = this.getSelectedHoldZone();
         if (zone) {
           zone.action = e.target.value;
-          if (this.dom.holdZoneTargetStageRow) {
-            this.dom.holdZoneTargetStageRow.classList.toggle('hidden', zone.action !== 'jump_stage');
-          }
+          this.updateHoldZoneInspector();
+          this.renderTimeline();
+          this.saveDraft();
+        }
+      });
+    }
+    if (this.dom.holdZoneJumpTimingSelect) {
+      this.dom.holdZoneJumpTimingSelect.addEventListener('change', (e) => {
+        const zone = this.getSelectedHoldZone();
+        if (zone) {
+          zone.jumpTiming = e.target.value;
+          this.updateHoldZoneInspector();
+          this.renderTimeline();
+          this.saveDraft();
+        }
+      });
+    }
+    if (this.dom.holdZoneJumpTriggerSelect) {
+      this.dom.holdZoneJumpTriggerSelect.addEventListener('change', (e) => {
+        const zone = this.getSelectedHoldZone();
+        if (zone) {
+          zone.jumpTriggerId = e.target.value;
+          this.updateHoldZoneInspector();
           this.renderTimeline();
           this.saveDraft();
         }
@@ -4023,11 +4158,16 @@ class SpatialScenarioEditor {
           this.playheadTime <= (c.time + (c.duration || 0.5))
         ) : null;
 
-        if (triggerCue && triggerCue.targetStageId) {
-          this.setReactionStatus('TRIGGER PASS', `Stage jump to ${triggerCue.targetStageId}`);
-          this.showToast(`Trigger Cue activated: jumping to ${triggerCue.targetStageId}`);
-          this.jumpToStage(triggerCue.targetStageId);
-          return;
+        if (triggerCue) {
+          if (this.tryTriggerValidatedHoldJump(triggerCue.id, triggerCue.name || triggerCue.id)) {
+            return;
+          }
+          if (triggerCue.targetStageId) {
+            this.setReactionStatus('TRIGGER PASS', `Stage jump to ${triggerCue.targetStageId}`);
+            this.showToast(`Trigger Cue activated: jumping to ${triggerCue.targetStageId}`);
+            this.jumpToStage(triggerCue.targetStageId);
+            return;
+          }
         }
 
         const activeZone = stage.triggerZones ? stage.triggerZones.find(z =>
@@ -4036,6 +4176,9 @@ class SpatialScenarioEditor {
         ) : null;
 
         if (activeZone) {
+          if (this.tryTriggerValidatedHoldJump(activeZone.id, activeZone.name || activeZone.id)) {
+            return;
+          }
           if (activeZone.action === 'jump_stage' && activeZone.targetStageId) {
             this.setReactionStatus('ZONE TRIGGERED', `Zone '${activeZone.name}' jumped to ${activeZone.targetStageId}`);
             this.showToast(`Zone triggered: jumping to ${activeZone.targetStageId}`);
@@ -4080,18 +4223,7 @@ class SpatialScenarioEditor {
 
           this.activeHoldCompletionTimer = setTimeout(() => {
             if (this.button.isPressed && this.currentActiveHoldZone === activeHoldZone) {
-              this.activeHoldSuccess = true;
-              this.qualifiedHoldCount++;
-              this.dom.reactionMetricVal.textContent = 'HOLD QUALIFIED';
-              this.setReactionStatus('HOLD PASS', `Qualified hold reached in "${activeHoldZone.name}" (${minHoldMs}ms)`);
-              this.showToast(`Hold goal achieved: ${activeHoldZone.name}`);
-
-              if (activeHoldZone.completeSoundType && activeHoldZone.completeSoundType !== 'none') {
-                this.synth.playSine({ frequency: activeHoldZone.completeSoundFreq || 880, duration: 0.35, gain: 0.7 });
-              }
-              if (activeHoldZone.action === 'jump_stage' && activeHoldZone.targetStageId) {
-                this.jumpToStage(activeHoldZone.targetStageId);
-              }
+              this.completeHoldZoneQualification(activeHoldZone, minHoldMs);
             }
           }, minHoldMs);
 
@@ -4134,17 +4266,9 @@ class SpatialScenarioEditor {
 
         if (event.holdDuration >= minHoldMs) {
           if (!this.activeHoldSuccess) {
-            this.qualifiedHoldCount++;
-            this.activeHoldSuccess = true;
-          }
-          this.dom.reactionMetricVal.textContent = `${Math.round(event.holdDuration)} ms [HOLD PASS]`;
-          this.setReactionStatus('HOLD PASS', `Held for ${Math.round(event.holdDuration)}ms (required: ${minHoldMs}ms)`);
-          this.showToast(`Hold pass: ${Math.round(event.holdDuration)}ms`);
-          if (heldZone.completeSoundType && heldZone.completeSoundType !== 'none') {
-            this.synth.playSine({ frequency: heldZone.completeSoundFreq || 880, duration: 0.35, gain: 0.7 });
-          }
-          if (heldZone.action === 'jump_stage' && heldZone.targetStageId) {
-            this.jumpToStage(heldZone.targetStageId);
+            this.completeHoldZoneQualification(heldZone, minHoldMs, event.holdDuration);
+          } else {
+            this.dom.reactionMetricVal.textContent = `${Math.round(event.holdDuration)} ms [HOLD PASS]`;
           }
         } else {
           this.dom.reactionMetricVal.textContent = `${Math.round(event.holdDuration)} ms [EARLY RELEASE]`;
@@ -4164,6 +4288,92 @@ class SpatialScenarioEditor {
       if (this.dom.reactionMetricVal) this.dom.reactionMetricVal.textContent = 'READY';
       this.setReactionStatus('STANDBY', 'Press button during audio cue to measure response');
     });
+  }
+
+  completeHoldZoneQualification(zone, minHoldMs, heldMs = null) {
+    this.activeHoldSuccess = true;
+    this.qualifiedHoldCount++;
+
+    if (zone.completeSoundType && zone.completeSoundType !== 'none') {
+      this.synth.playSine({ frequency: zone.completeSoundFreq || 880, duration: 0.35, gain: 0.7 });
+    }
+
+    const durationLabel = heldMs !== null ? `${Math.round(heldMs)}ms` : `${minHoldMs}ms`;
+
+    if (zone.action === 'jump_stage' && zone.targetStageId) {
+      const jumpTiming = zone.jumpTiming || 'immediate';
+      if (jumpTiming === 'immediate') {
+        this.dom.reactionMetricVal.textContent = 'HOLD QUALIFIED';
+        this.setReactionStatus('HOLD PASS', `Qualified hold reached in "${zone.name}" (${durationLabel})`);
+        this.showToast(`Hold goal achieved: ${zone.name}`);
+        this.jumpToStage(zone.targetStageId);
+        return;
+      }
+
+      this.validatedHoldZoneIds.add(zone.id);
+      const zoneEl = document.querySelector(`.timeline-hold-zone[data-zone-id="${zone.id}"]`);
+      if (zoneEl) zoneEl.classList.add('playback-validated');
+
+      if (jumpTiming === 'at_end') {
+        const endTime = (zone.startTime || 0) + (zone.duration || 0);
+        if (this.playheadTime >= endTime) {
+          this.dom.reactionMetricVal.textContent = 'HOLD QUALIFIED';
+          this.setReactionStatus('HOLD PASS', `Hold "${zone.name}" complete — jumping to ${zone.targetStageId}`);
+          this.showToast(`Hold complete: jumping to ${zone.targetStageId}`);
+          this.jumpToStage(zone.targetStageId);
+        } else {
+          this.dom.reactionMetricVal.textContent = 'HOLD VALIDATED';
+          this.setReactionStatus('HOLD PASS', `Validated "${zone.name}" (${durationLabel}) — jumping at ${endTime.toFixed(1)}s`);
+          this.showToast(`Hold validated: will jump at end of zone (${endTime.toFixed(1)}s)`);
+        }
+        return;
+      }
+
+      if (jumpTiming === 'on_trigger') {
+        const triggerLabel = this.getHoldValidationTriggerLabel(zone);
+        this.dom.reactionMetricVal.textContent = 'HOLD VALIDATED';
+        this.setReactionStatus('HOLD PASS', `Validated "${zone.name}" (${durationLabel}) — waiting for ${triggerLabel}`);
+        this.showToast(`Hold validated: armed for ${triggerLabel}`);
+        return;
+      }
+    }
+
+    this.dom.reactionMetricVal.textContent = 'HOLD QUALIFIED';
+    this.setReactionStatus('HOLD PASS', `Qualified hold reached in "${zone.name}" (${durationLabel})`);
+    this.showToast(`Hold goal achieved: ${zone.name}`);
+  }
+
+  getHoldValidationTriggerLabel(zone) {
+    if (!zone || !zone.jumpTriggerId) return 'any stage trigger';
+    const stage = this.getCurrentStage();
+    if (!stage) return zone.jumpTriggerId;
+    const cue = Array.isArray(stage.cues) ? stage.cues.find(c => c.id === zone.jumpTriggerId) : null;
+    if (cue) return `trigger "${cue.name || cue.id}"`;
+    const tz = Array.isArray(stage.triggerZones) ? stage.triggerZones.find(z => z.id === zone.jumpTriggerId) : null;
+    if (tz) return `trigger zone "${tz.name || tz.id}"`;
+    return zone.jumpTriggerId;
+  }
+
+  tryTriggerValidatedHoldJump(triggerId, triggerLabel) {
+    const stage = this.getCurrentStage();
+    if (!stage || !Array.isArray(stage.holdZones) || this.validatedHoldZoneIds.size === 0) {
+      return false;
+    }
+
+    const matchedHoldZone = stage.holdZones.find(hz =>
+      hz.action === 'jump_stage' &&
+      hz.jumpTiming === 'on_trigger' &&
+      hz.targetStageId &&
+      this.validatedHoldZoneIds.has(hz.id) &&
+      (!hz.jumpTriggerId || hz.jumpTriggerId === triggerId)
+    );
+
+    if (!matchedHoldZone) return false;
+
+    this.setReactionStatus('HOLD TRIGGER PASS', `Validated hold "${matchedHoldZone.name}" triggered by "${triggerLabel}" → ${matchedHoldZone.targetStageId}`);
+    this.showToast(`Validated hold jumped via "${triggerLabel}" → ${matchedHoldZone.targetStageId}`);
+    this.jumpToStage(matchedHoldZone.targetStageId);
+    return true;
   }
 
   setReactionStatus(status, detail) {

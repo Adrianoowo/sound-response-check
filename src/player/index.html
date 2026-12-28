@@ -3,14 +3,119 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>The Sound Response Check — Spectator Display & Runtime Player</title>
-  <link rel="stylesheet" href="../editor/editor.css">
+  <title>SITE-19 // CHAMBER 04 — Observation Booth Feed</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
-<body class="dark-theme">
-  <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100vh; gap:16px;">
-    <h1 style="font-family:'Space Grotesk',sans-serif; color:#00e5ff;">THE SOUND RESPONSE CHECK</h1>
-    <p style="color:#94a3b8; font-family:'JetBrains Mono',monospace;">Spectator Display & Runtime Player — Phase 3 Production Target</p>
-    <a href="../editor/index.html" class="btn btn-secondary">Open Timeline Editor (Phase 2)</a>
-  </div>
+<body>
+  <main id="boothViewport" class="booth-viewport" aria-label="Site-19 Observation Booth CCTV Feed">
+    <canvas id="chamberCanvas"></canvas>
+
+    <!-- Diegetic CCTV Camera Chrome -->
+    <div class="cctv-chrome" aria-hidden="true">
+      <div class="corner corner-tl"></div>
+      <div class="corner corner-tr"></div>
+      <div class="corner corner-bl"></div>
+      <div class="corner corner-br"></div>
+      <div class="center-reticle"></div>
+
+      <div class="cam-corner-tl">
+        <div class="cam-row">
+          <span class="cam-title">CAM-04 // CHAMBER 04</span>
+          <span class="rec-indicator"><span class="rec-dot"></span>REC</span>
+        </div>
+        <div class="cam-row">
+          <span class="cam-sub">SITE-19 // ACOUSTIC TEST</span>
+          <span class="signal-pill">
+            <span id="signalDot" class="status-dot is-nominal"></span>
+            <span id="signalText">SIGNAL: NOMINAL</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="cam-corner-tr">
+        <span id="cctvTimecode" class="timecode">00:00:00:00</span>
+        <span class="cam-sub">SUBJECT: D-9412</span>
+        <span id="trackerStatus" class="cam-sub">TRACKER: FALLBACK / FIXED [+0.0°]</span>
+      </div>
+
+      <div id="alertBanner" class="alert-banner">
+        <span id="alertBannerText"></span>
+      </div>
+    </div>
+
+    <!-- Sterile Bottom Telemetry & Audio Bar -->
+    <footer class="telemetry-bar" aria-label="Observation Booth Telemetry">
+      <section class="tele-section">
+        <div class="tele-label">
+          <span>ACTIVE PROTOCOL</span>
+          <span id="stageElapsedReadout">0.0s</span>
+        </div>
+        <div id="stageNameReadout" class="stage-name">Standby — Loading Scenario</div>
+        <div class="stage-meta">
+          <span id="stageIdReadout">STANDBY</span>
+          <span>SCP-XXXX</span>
+        </div>
+      </section>
+
+      <section class="tele-section">
+        <div class="tele-label">
+          <span>COMPLIANCE LATCH</span>
+          <span>SINGLE INPUT</span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-item">
+            <span class="metric-key">SWITCH</span>
+            <span id="buttonStateReadout" class="metric-value">OPEN</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-key">LATENCY</span>
+            <span id="latencyReadout" class="metric-value">--- ms</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-key">HOLD</span>
+            <span id="holdDurationReadout" class="metric-value">0 ms</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-key">FALSE TRG</span>
+            <span id="falseTriggersReadout" class="metric-value">0</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="tele-section audio-section">
+        <div class="tele-label">
+          <span>ACOUSTIC BUS // WAVEFORM &amp; FFT</span>
+          <span id="peakDbReadout" class="peak-db">-∞ dB</span>
+        </div>
+        <div class="audio-canvas-wrap">
+          <canvas id="audioHudCanvas"></canvas>
+        </div>
+        <div class="peak-row">
+          <div class="peak-meter-track">
+            <div id="peakMeterFill" class="peak-meter-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tele-section">
+        <div class="status-stack">
+          <div id="channelBadge" class="hud-chip">CH-B AMBIENT</div>
+          <div id="micLiveBadge" class="hud-chip">MIC STANDBY</div>
+          <div id="latchBadge" class="hud-chip">LATCH: ENGAGED</div>
+        </div>
+      </section>
+    </footer>
+
+    <!-- Minimalist Booth Terminal Initialization Overlay (AudioContext user-gesture gate) -->
+    <div id="initOverlay" class="init-overlay" role="dialog" aria-label="Initialize Observation Booth Feed">
+      <div class="init-card">
+        <span class="init-eyebrow">SITE-19 // ACOUSTIC CONTAINMENT CHAMBER 04</span>
+        <div class="init-title">OBSERVATION BOOTH TERMINAL</div>
+        <button id="initButton" class="init-action" type="button">INITIALIZE AUDIO &amp; FEED</button>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./player.js"></script>
 </body>
 </html>
