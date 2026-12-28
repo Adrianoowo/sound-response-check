@@ -274,10 +274,33 @@ studio-project/
 │   └── tracker/                 # Mobile web client for prototype head-tracking
 │       ├── index.html           # Mobile gyroscope calibration & streaming UI
 │       └── tracker.js           # DeviceOrientationEvent to WebSocket streamer
+├── README.md                    # Teacher-friendly quick-install & run commands (Win/Mac)
+├── scripts/
+│   ├── install.sh               # macOS/Linux one-command installer (full & player modes)
+│   └── install.ps1              # Windows PowerShell one-command installer (full & player modes)
 └── .github/
     └── workflows/
         └── deploy.yml           # Automated GitHub Pages build & deploy
 ```
+
+---
+
+## 7. Virgin-Machine Installer Maintenance Rule
+
+Whenever changes are made to this repository that could affect setup, building, dependencies, entry points, servers, ports, assets, or environment variables, the AI **must** verify and (if needed) update [`scripts/install.sh`](scripts/install.sh), [`scripts/install.ps1`](scripts/install.ps1), and [`README.md`](README.md) in the **same change** so both copy-paste commands still work on a fresh ("virgin") macOS or Windows machine with no Node.js, Git, or admin rights preinstalled.
+
+You do **not** have to spin up a fresh VM every single time — just check this checklist before finishing any relevant change:
+
+1. **Dependencies & Lockfile**: If you add/remove/upgrade npm packages, keep `package-lock.json` updated (both installers try `npm ci` first and fall back to `npm install`). If a new package requires a newer Node.js major version (above 18) or a non-JS system binary, update the version check / installer step in both scripts.
+2. **Entry Points & Build Outputs**: If you move, rename, or add HTML entry points (currently `src/editor/index.html`, `src/player/index.html`, `src/tracker/index.html`) or change `vite.config.js` `build.outDir` / `publicDir`, update the `--open` paths and printed URLs in both scripts and `README.md`.
+3. **Servers, Relays & Ports**: If you change `server/relay-server.js`, add another required backend/process, or change default ports (`3000` dev, `4173` preview, `8765` relay), update both scripts' startup and cleanup (`trap` / `finally`) logic.
+4. **Assets & Scenario Data**: Keep all runtime audio/assets required by `player` committed under `public/` (so `vite build` bundles them automatically and the experience works without any API key or manual file copying).
+5. **Environment Variables**: Never require secret keys (e.g. `GEMINI_API_KEY`) to install or run **Experience Only (`player`)** mode. Any optional env vars must be documented in `README.md`.
+6. **Cross-Platform Parity & Shell Hygiene**:
+   - Keep `scripts/install.sh` compatible with **macOS default Bash 3.2** (no bash 4+ syntax) and non-interactive (`curl ... | bash` safe). Do not call `git` on macOS before checking `xcode-select -p` (avoids the GUI popup on fresh Macs).
+   - Keep `scripts/install.ps1` **ASCII / UTF-8 without BOM**, compatible with **Windows PowerShell 5.1+**, calling `npm.cmd`/`npx.cmd` directly (so default `Restricted` execution policy never blocks it), and safe under both `$env:SRC_MODE="..."; irm ... | iex` and `.\scripts\install.ps1 -Mode ...`.
+   - Keep `full` and `player` modes in sync across both scripts and `README.md`. If you modify either script, keep any repo URL/branch references matching the repository's actual default branch and name.
+7. **Quick Sanity Check**: After touching `scripts/install.sh` or `package.json`, run `bash -n scripts/install.sh` and `npm run build` whenever feasible to catch syntax or bundling breaks early.
 
 ---
 
