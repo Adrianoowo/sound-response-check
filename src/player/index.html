@@ -114,6 +114,30 @@
         <button id="initButton" class="init-action" type="button">INITIALIZE AUDIO &amp; FEED</button>
       </div>
     </div>
+
+    <!-- Minimalist End-of-Protocol Overlay -->
+    <div id="endOverlay" class="init-overlay is-hidden" role="dialog" aria-label="Protocol Complete">
+      <div class="init-card">
+        <span class="init-eyebrow">SITE-19 // ACOUSTIC CONTAINMENT CHAMBER 04</span>
+        <div class="init-title">PROTOCOL COMPLETE</div>
+        <div class="end-summary">
+          <div class="end-stat">
+            <span class="end-stat-key">LOG</span>
+            <span id="endCodeReadout" class="end-stat-val">P-07</span>
+          </div>
+          <div class="end-stat">
+            <span class="end-stat-key">FALSE TRG</span>
+            <span id="endFalseTriggersReadout" class="end-stat-val">0</span>
+          </div>
+          <div class="end-stat">
+            <span class="end-stat-key">LAST LATENCY</span>
+            <span id="endLatencyReadout" class="end-stat-val">--- ms</span>
+          </div>
+        </div>
+        <button id="restartButton" class="init-action" type="button">RESTART PROTOCOL</button>
+        <span class="end-hint">CLICK OR PRESS BUTTON WHEN READY</span>
+      </div>
+    </div>
   </main>
 
   <script type="module" src="./player.js"></script>

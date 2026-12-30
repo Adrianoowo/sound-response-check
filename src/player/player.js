@@ -56,6 +56,8 @@ class SoundResponsePlayer {
     this.playheadTime = 0;
     this.isInitialized = false;
     this.isPlaying = false;
+    this.isComplete = false;
+    this.completeAtMs = 0;
     this.triggeredCueIds = new Set();
     this.validatedHoldZoneIds = new Set();
     this.activeCueVoices = new Map();
@@ -135,6 +137,16 @@ class SoundResponsePlayer {
     });
     initOverlay?.addEventListener('click', startFromGesture);
 
+    // End-of-protocol restart overlay
+    const restartButton = document.getElementById('restartButton');
+    const restartExperience = () => {
+      window.location.reload();
+    };
+    restartButton?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      restartExperience();
+    });
+
     // Tracker callbacks (passive spatial anchoring only)
     this.tracker.onYawChange((yaw) => {
       this.am.setListenerYaw(yaw);
@@ -157,6 +169,14 @@ class SoundResponsePlayer {
       // First press on boot overlay initializes audio & starts protocol
       if (!this.isInitialized) {
         this.initializeAndStart();
+        return;
+      }
+
+      // Allow single button / Spacebar to restart once end screen settles
+      if (this.isComplete) {
+        if (performance.now() - this.completeAtMs >= 1500) {
+          window.location.reload();
+        }
         return;
       }
 
@@ -262,6 +282,18 @@ class SoundResponsePlayer {
     }
 
     if (this.scenario && this.scenario.stages.length > 0) {
+      // Pre-decode all referenced foley & voice files in the background for zero-jitter sync
+      const allFiles = [];
+      for (const st of this.scenario.stages) {
+        if (Array.isArray(st.cues)) {
+          for (const cue of st.cues) {
+            if (cue.file) allFiles.push(cue.file);
+          }
+        }
+      }
+      this.synth.preloadSamples(allFiles).then((res) => {
+        console.log(`[Player] Preloaded ${res.loaded} audio asset(s)${res.failed ? ` (${res.failed} failed)` : ''}.`);
+      });
       this.startPlayback();
     }
   }
@@ -586,12 +618,25 @@ class SoundResponsePlayer {
       }
     }
 
-    // End of stage timeout
+    // End of stage timeout -> show end screen
     const timeout = stage.timeoutSeconds || 30;
     if (this.playheadTime >= timeout) {
       this.playheadTime = timeout;
       this.isPlaying = false;
+      this._showEndScreen();
     }
+  }
+
+  _showEndScreen() {
+    if (this.isComplete) return;
+    this.isComplete = true;
+    this.completeAtMs = performance.now();
+    const stage = this.getCurrentStage();
+    this.view.setEndVisible(true, {
+      code: stage ? (stage.displayCode || stage.id).toUpperCase() : 'COMPLETE',
+      falseTriggers: this.falseTriggers,
+      lastLatencyMs: this.lastLatencyMs
+    });
   }
 
   _startRenderLoop() {
@@ -614,10 +659,10 @@ class SoundResponsePlayer {
         signalState: this.chamber.getSignalState(),
         trackerConnected: this.trackerConnected || this.tracker.manualOverride,
         trackerYaw: this.tracker.currentYaw,
-        stageId: stage ? stage.id : 'STANDBY',
-        stageName: stage ? stage.name : 'Awaiting Initialization',
+        stageId: stage ? (stage.displayCode || stage.id) : 'STANDBY',
+        stageName: stage ? (stage.displayName || stage.name) : 'Awaiting Initialization',
         stageElapsedSec: this.playheadTime,
-        stageTimeoutSec: stage ? (stage.timeoutSeconds || 0) : 0,
+        stageTimeoutSec: 0,
         buttonPressed: this.button.isPressed,
         holdDurationMs: holdMs,
         lastLatencyMs: this.lastLatencyMs,
@@ -639,6 +684,12 @@ class SoundResponsePlayer {
     window.__STUDIO_DEBUG__ = {
       start: () => this.initializeAndStart(),
       stop: () => this.stopPlayback(),
+      showEndScreen: () => {
+        this.isInitialized = true;
+        this.isPlaying = false;
+        this.view.setInitVisible(false);
+        this._showEndScreen();
+      },
       dismissOverlay: () => {
         this.isInitialized = true;
         this.view.setInitVisible(false);

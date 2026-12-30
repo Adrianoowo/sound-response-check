@@ -5,13 +5,13 @@ A living checklist for **Site-19 Acoustic Evaluation (`SCP-XXXX`)**, grounded in
 ---
 
 ## 1. Scenario & Audio Finalization
-> Current state: [scenario.json](file:///c:/Users/adema/Documents/sound-response-check/public/scenario.json) has 9 draft stages (`stage_01_intake_safety_latch` through `stage_07_the_severance`).
+> Current state: [scenario.json](file:///c:/Users/adema/Documents/sound-response-check/public/scenario.json) is finalized with **12 branching stages** (`stage_01_intake_safety_latch` through dual endings `stage_07a_severance_baited` / `stage_07b_severance_resisted`), 20 procedural horror foley WAVs (`public/assets/audio/foley/`), and 20 mastered/intercom-filtered TTS voice clips (`public/assets/audio/processed/`).
 
-- [ ] **Review narrative & pacing**: Play through all 9 stages end-to-end in [the Editor](file:///c:/Users/adema/Documents/sound-response-check/src/editor/index.html) and check tension curve (anticipation → dread → paranoia → doubt).
-- [ ] **Verify branching & timing**: Test `triggerZones`, `holdZones`, and timeout paths (`stage_01_nothing_pressed`, `stage_04a_barrier_drop` vs. `stage_04b_discipline_held`).
-- [ ] **Finalize voice & foley**: Decide which Gemini TTS lines stay vs. get replaced by human voice recordings (Dr. Elena Vance, Marcus Hale, SCP-XXXX) and verify consistent room tone / intercom filtering.
-- [ ] **Check 3D spatialization**: Verify `azimuth`, `elevation`, and `distance` cues with head-tracking active so world-locked sounds (especially behind-the-chair baits) read clearly.
-- [ ] **Audio polish**: Check relative loudness/LUFS across stages, confirm zero clicks/pops on gain ramps, and lock final `public/scenario.json`.
+- [x] **Review narrative & pacing**: Full 12-stage psychological horror arc (~3.5–4 min) with classical conditioning, negative space silence, looming roughness, off-mic booth panic, and dual endings.
+- [x] **Verify branching & timing**: Verified `triggerZones`, `holdZones` (with real `stage_05a_lock_failed` consequence), early-panic branch (`stage_02a_early_panic`), zero dangling/unreachable stages, zero overlapping TTS, and zero false-trigger onset gaps.
+- [x] **Finalize voice & foley**: Synthesized 20 custom chamber foley & psychoacoustic assets and mastered all 20 Gemini TTS clips (intercom speaker curve, booth glass muffling, bone-dry proximity whispers, hard mid-word cutoff on `cue_601`, hollow phantom echo on `cue_702`). Original `public/assets/audio/tts/*.wav` preserved untouched.
+- [x] **Check 3D spatialization**: Verified `azimuth`, `elevation`, and `distance` positioning across all stages (front ceiling intercom at `0°/+25°`, booth off-mic at `+25°/+20°`, anomaly stalking `165°–180°` / `-155°–-172°`).
+- [x] **Audio polish**: Level-matched every voice clip factoring in `SpatialPanner` inverse-distance rolloff, silenced all `type: "trigger"` debug chirps (`gain: 0`), added background audio preloading in `Synthesizer.js`/`player.js`, and locked `public/scenario.json`.
 
 ---
 

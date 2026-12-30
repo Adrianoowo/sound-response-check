@@ -33,7 +33,11 @@ export class SpectatorView {
       micLiveBadge: document.getElementById('micLiveBadge'),
       latchBadge: document.getElementById('latchBadge'),
       audioCanvas: document.getElementById('audioHudCanvas'),
-      initOverlay: document.getElementById('initOverlay')
+      initOverlay: document.getElementById('initOverlay'),
+      endOverlay: document.getElementById('endOverlay'),
+      endCode: document.getElementById('endCodeReadout'),
+      endFalseTriggers: document.getElementById('endFalseTriggersReadout'),
+      endLatency: document.getElementById('endLatencyReadout')
     };
 
     this.audioCtx2d = this.dom.audioCanvas ? this.dom.audioCanvas.getContext('2d') : null;
@@ -83,6 +87,20 @@ export class SpectatorView {
   setInitVisible(visible) {
     if (!this.dom.initOverlay) return;
     this.dom.initOverlay.classList.toggle('is-hidden', !visible);
+  }
+
+  setEndVisible(visible, { code = 'P-07', falseTriggers = 0, lastLatencyMs = null } = {}) {
+    if (!this.dom.endOverlay) return;
+    if (visible) {
+      this._setText('endCode', this.dom.endCode, code);
+      this._setText('endFalseTriggers', this.dom.endFalseTriggers, String(falseTriggers));
+      this._setText(
+        'endLatency',
+        this.dom.endLatency,
+        lastLatencyMs !== null ? `${Math.round(lastLatencyMs)} ms` : '--- ms'
+      );
+    }
+    this.dom.endOverlay.classList.toggle('is-hidden', !visible);
   }
 
   setSimulatedAudio(level = 0) {

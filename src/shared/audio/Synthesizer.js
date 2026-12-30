@@ -416,6 +416,42 @@ export class Synthesizer {
   }
 
   /**
+   * Preload and decode a list of sample URLs into memory so timed cues fire
+   * with zero fetch/decode jitter (especially important on Raspberry Pi kiosks).
+   */
+  async preloadSamples(files = []) {
+    if (!this.ctx || !Array.isArray(files) || files.length === 0) return { loaded: 0, failed: 0 };
+    const unique = [...new Set(files.filter(f => f && !f.startsWith('idb://') && !this.sampleBufferCache.has(f)))];
+    let loaded = 0;
+    let failed = 0;
+
+    await Promise.all(unique.map(async (file) => {
+      const candidates = [file];
+      if (!file.startsWith('/') && !file.startsWith('http') && !file.startsWith('blob:') && !file.startsWith('data:')) {
+        candidates.push(`/${file}`);
+      }
+      for (const url of candidates) {
+        try {
+          const response = await fetch(url);
+          if (response.ok) {
+            const arrayBuf = await response.arrayBuffer();
+            const buffer = await this.ctx.decodeAudioData(arrayBuf);
+            this.sampleBufferCache.set(file, buffer);
+            loaded++;
+            return;
+          }
+        } catch {
+          // Try next candidate
+        }
+      }
+      failed++;
+      console.warn(`[Synthesizer] Preload failed for "${file}".`);
+    }));
+
+    return { loaded, failed };
+  }
+
+  /**
    * Play an audio sample file or fallback synthesized cue
    */
   async playSample({
