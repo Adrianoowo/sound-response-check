@@ -16,16 +16,16 @@ A living checklist for **Site-19 Acoustic Evaluation (`SCP-XXXX`)**, grounded in
 ---
 
 ## 2. Spectator Visuals & Player Runtime
-> Current state: [src/player/index.html](file:///c:/Users/adema/Documents/sound-response-check/src/player/index.html) is still a placeholder; `player.js` and the spectator visualizer modules are not yet built.
+> Current state: Built and verified — [src/player/index.html](file:///c:/Users/adema/Documents/sound-response-check/src/player/index.html), [player.js](file:///c:/Users/adema/Documents/sound-response-check/src/player/player.js), [style.css](file:///c:/Users/adema/Documents/sound-response-check/src/player/style.css), [ChamberScene.js](file:///c:/Users/adema/Documents/sound-response-check/src/player/visualizer/ChamberScene.js), and [SpectatorView.js](file:///c:/Users/adema/Documents/sound-response-check/src/player/visualizer/SpectatorView.js) run the full Three.js monochrome CCTV observation booth feed with Pass 3 legibility tuning and crackling-free listener yaw smoothing.
 
-- [ ] **Explore different visual directions**: Prototype 2–3 distinct visual concepts (e.g., monochrome CCTV/LiDAR 3D chamber, ultra-minimalist oscilloscope/telemetry terminal, or reactive acoustic field projection) while keeping the screen cold, restrained, and non-distracting.
-- [ ] **Review & pick direction**: Gather feedback on the visual prototypes and lock the final visual concept.
-- [ ] **Finalize visual styling**: Refine typography, contrast, static/glitch transitions (`cctv_static_shift`), and subtle state indicators (safe vs. barrier-drop) without turning it into a flashy gamer HUD.
-- [ ] **Build Player runtime**: Implement `player.js` and the chosen visual module(s) wired to:
-  - [ ] [TrackerClient.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/tracking/TrackerClient.js) (live head yaw)
-  - [ ] [SingleButton.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/input/SingleButton.js) (button press/release & reaction latency)
-  - [ ] [AudioManager.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/audio/AudioManager.js) (analyser / waveform data)
-  - [ ] `scenario.json` (`visualEvent` hooks & spatial cue coordinates)
+- [x] **Explore different visual directions**: Explored Blender blockout, AI-assisted room pass, Affinity CCTV mockups, and live 3D Three.js CCTV/LiDAR booth direction (documented on FigJam).
+- [x] **Review & pick direction**: Locked sterile monochrome CCTV observation-booth feed (`CAM-04 // CHAMBER 04`) with low-res post-shader and static-synced anomaly relocation.
+- [x] **Finalize visual styling**: Refined typography, contrast, static/glitch transitions (`cctv_static_shift`), capped max degradation (`0.78`) so D-9412 and SCP-XXXX remain faintly legible on `FAILING` / `FIELD DROP`, and restrained amber/red status indicators.
+- [x] **Build Player runtime**: Implemented `player.js`, `ChamberScene.js`, `SpectatorView.js`, and `style.css` wired to:
+  - [x] [TrackerClient.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/tracking/TrackerClient.js) (live head yaw)
+  - [x] [SingleButton.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/input/SingleButton.js) (button press/release & reaction latency)
+  - [x] [AudioManager.js](file:///c:/Users/adema/Documents/sound-response-check/src/shared/audio/AudioManager.js) (analyser / waveform data + crackling-free yaw updates)
+  - [x] `scenario.json` (`visualEvent` hooks & spatial cue coordinates)
 
 ---
 
@@ -59,6 +59,6 @@ A living checklist for **Site-19 Acoustic Evaluation (`SCP-XXXX`)**, grounded in
 ---
 
 ## 5. Final Packaging & Installation Prep
-- [ ] **Production build & offline support**: Verify `vite build` output (`dist/player`) and PWA/offline caching.
+- [x] **Production build & offline support**: Verified clean `vite build` output (`dist/src/player/index.html`, `dist/src/editor/index.html`, `dist/src/tracker/index.html`) with pre-baked audio assets bundled under `dist/assets/audio/`.
 - [ ] **Kiosk / Raspberry Pi setup**: Test auto-launch in Chromium kiosk mode + local WebSocket relay ([relay-server.js](file:///c:/Users/adema/Documents/sound-response-check/server/relay-server.js) / [relay_server.py](file:///c:/Users/adema/Documents/sound-response-check/server/relay_server.py)).
 - [ ] **Full dress rehearsal**: Test the complete physical setup (chair, blindfold, headphones, button pedestal, spectator monitor) in the target lighting/room environment.

@@ -300,13 +300,13 @@ const CCTV_POST_FRAG = /* glsl */ `
     float wobble = sin(uv.y * 42.0 + uTime * (6.0 + d * 10.0)) * (0.0018 + d * 0.0048);
     uv.x += wobble;
 
-    // Horizontal slice tearing (now happens subtly during degradation, violently on glitches)
+    // Horizontal slice tearing (subtly during degradation, sharper on glitches)
     float tearAmt = g + max(0.0, d - 0.35) * 0.38;
     if (tearAmt > 0.04) {
       float band = floor(uv.y * 24.0 + noiseTick * 0.65);
       float bandRand = hash(vec2(band, noiseTick));
-      if (bandRand > mix(0.95, 0.36, clamp(tearAmt, 0.0, 1.0))) {
-        float shift = (hash(vec2(band, noiseTick + 19.0)) - 0.5) * (0.045 + 0.14 * tearAmt);
+      if (bandRand > mix(0.95, 0.44, clamp(tearAmt, 0.0, 1.0))) {
+        float shift = (hash(vec2(band, noiseTick + 19.0)) - 0.5) * (0.030 + 0.090 * tearAmt);
         uv.x += shift;
       }
       float syncDist = abs(uv.y - uSyncBarY);
@@ -323,9 +323,9 @@ const CCTV_POST_FRAG = /* glsl */ `
     }
 
     // Blocky cheap compression pixelation on top of low-res render target
-    vec2 grid = mix(vec2(320.0, 180.0), vec2(196.0, 110.0), d);
+    vec2 grid = mix(vec2(340.0, 192.0), vec2(236.0, 132.0), d);
     vec2 blockUv = (floor(uv * grid) + 0.5) / grid;
-    vec2 sampleUv = mix(uv, blockUv, 0.50 + d * 0.32);
+    vec2 sampleUv = mix(uv, blockUv, 0.42 + d * 0.24);
 
     // Heavy horizontal analog smear & composite ringing ghost echo
     float px = 1.0 / max(uLowRes.x, 120.0);
@@ -352,10 +352,10 @@ const CCTV_POST_FRAG = /* glsl */ `
 
     // Terrible dynamic range: milky lifted blacks, harsh blown fluorescent highlights, murky fog
     graded = (graded - 0.5) * (1.16 + d * 0.18) + (0.46 - d * 0.03);
-    graded = mix(graded, vec3(0.14, 0.155, 0.15), 0.14 + d * 0.16); // dirty glass veil
+    graded = mix(graded, vec3(0.14, 0.155, 0.15), 0.11 + d * 0.10); // dirty glass veil
 
     // Cheap 5-bit / 6-bit DVR posterization banding
-    float levels = mix(36.0, 18.0, d);
+    float levels = mix(40.0, 22.0, d);
     graded = floor(clamp(graded, 0.0, 1.0) * levels + 0.5) / levels;
 
     // Dirty/fogged glass blotches (static spatial grime on lens)
@@ -364,46 +364,46 @@ const CCTV_POST_FRAG = /* glsl */ `
     float grime = (smudge1 * 0.09 + smudge2 * 0.07) * (0.75 + d * 0.65);
     graded = mix(graded, vec3(0.28, 0.30, 0.29), grime);
 
-    // Coarse animated ISO snow + heavy fine sensor grain (harder to see through, still barely legible)
+    // Coarse animated ISO snow + fine sensor grain (eerie & damaged while D-9412/SCP-XXXX stay faintly legible)
     float fineGrain = (hash(floor(uv * uResolution * 0.58) + fract(noiseTick * 0.371)) - 0.5);
     float coarseGrain = (hash(floor(uv * vec2(220.0, 124.0)) + noiseTick * 1.9) - 0.5);
-    float staticAmp = 0.19 + d * 0.18 + g * 0.30;
-    graded += fineGrain * staticAmp * 0.72 + coarseGrain * staticAmp * 0.44;
+    float staticAmp = 0.13 + d * 0.11 + g * 0.18;
+    graded += fineGrain * staticAmp * 0.60 + coarseGrain * staticAmp * 0.28;
 
     // Subtle salt-and-pepper dropouts / dead sensor snow specks
     float speckSeed = hash(floor(uv * vec2(320.0, 180.0)) + noiseTick * 4.3);
-    float speckThresh = 0.990 - d * 0.018 - g * 0.055;
+    float speckThresh = 0.993 - d * 0.010 - g * 0.028;
     if (speckSeed > speckThresh) {
-      graded += vec3(0.26 + d * 0.16);
-    } else if (speckSeed < (0.008 + d * 0.014 + g * 0.04)) {
+      graded += vec3(0.20 + d * 0.10);
+    } else if (speckSeed < (0.005 + d * 0.008 + g * 0.022)) {
       graded *= 0.34;
     }
 
     // Thick analog CRT/CCTV scanlines
-    float scanline = sin(uv.y * 240.0 * 3.14159) * (0.055 + d * 0.035);
+    float scanline = sin(uv.y * 240.0 * 3.14159) * (0.042 + d * 0.022);
     graded -= scanline;
 
     // Always-present slow AC mains hum bar (gets dirtier as camera degrades)
     float humDist = abs(uv.y - uHumBarY);
     float humMask = smoothstep(0.14, 0.0, humDist);
     float humSnow = hash(vec2(floor(uv.x * 160.0), floor(uv.y * 90.0)) + noiseTick * 2.1);
-    graded = mix(graded, graded * 0.68 + vec3(humSnow * 0.28), humMask * (0.22 + d * 0.34));
+    graded = mix(graded, graded * 0.68 + vec3(humSnow * 0.28), humMask * (0.16 + d * 0.20));
 
     // Rolling VHS/CCTV sync tear bar during glitches or high degradation
     float barMask = smoothstep(0.10, 0.0, abs(uv.y - uSyncBarY));
     if (tearAmt > 0.02) {
       float snow = hash(vec2(floor(uv.x * 210.0), floor(uv.y * 120.0)) + noiseTick * 3.7);
-      graded = mix(graded, vec3(snow * 0.78), barMask * clamp(tearAmt, 0.0, 1.0) * 0.68);
+      graded = mix(graded, vec3(snow * 0.78), barMask * clamp(tearAmt, 0.0, 1.0) * 0.46);
 
       float tearLine = step(0.955 - clamp(tearAmt, 0.0, 1.0) * 0.12, noise1d(uv.y * 105.0 + noiseTick * 8.7));
-      graded += tearLine * vec3(0.32 * clamp(tearAmt, 0.0, 1.0));
+      graded += tearLine * vec3(0.22 * clamp(tearAmt, 0.0, 1.0));
     }
 
     // Subtle macro-block dropout rectangles on severe decay/glitches
     float macroRoll = hash(floor(uv * vec2(20.0, 14.0)) + floor(uTime * 8.0));
-    if (macroRoll > (0.995 - d * 0.016 - g * 0.075)) {
+    if (macroRoll > (0.996 - d * 0.009 - g * 0.040)) {
       float blockNoise = hash(floor(uv * vec2(96.0, 54.0)) + noiseTick);
-      graded = mix(graded, vec3(0.08 + blockNoise * 0.22), 0.72);
+      graded = mix(graded, vec3(0.08 + blockNoise * 0.22), 0.50);
     }
 
     // Permanent tiny stuck/dead pixels (cheap aging sensor, small pinpoints)
@@ -473,7 +473,7 @@ const ANOMALY_FRAG = /* glsl */ `
 
     // Dark void core with faint grey wireframe shimmer on edges
     float edgeRim = smoothstep(0.45, 0.88, edgeDist) * (1.0 - smoothstep(0.88, 1.0, edgeDist));
-    vec3 col = mix(vec3(0.03, 0.035, 0.038), vec3(0.42, 0.46, 0.47), edgeRim * 0.7 + speck * 0.22);
+    vec3 col = mix(vec3(0.03, 0.035, 0.038), vec3(0.46, 0.51, 0.52), edgeRim * 0.7 + speck * 0.22);
 
     float alpha = density * (uOpacity + uGlitch * 0.14);
     if (alpha < 0.01) discard;
@@ -507,6 +507,8 @@ const VOL_CONE_FRAG = /* glsl */ `
     gl_FragColor = vec4(0.76, 0.82, 0.80, alpha);
   }
 `;
+
+const MAX_DEGRADATION = 0.78;
 
 export class ChamberScene {
   /**
@@ -567,7 +569,7 @@ export class ChamberScene {
     this.anomaly = {
       azimuth: 168,
       distance: 2.35,
-      opacity: 0.34,
+      opacity: 0.40,
       scale: 1.0,
       visible: true
     };
@@ -1263,7 +1265,7 @@ export class ChamberScene {
     if (this.isFallback || !this.renderTarget) return;
     const d = Math.max(0, Math.min(1, this.degradation));
     const aspect = this.camera ? this.camera.aspect : 16 / 9;
-    const w = Math.max(160, Math.round(320 - d * 128)); // 320px wide -> 192px wide as it degrades
+    const w = Math.max(224, Math.round(340 - d * 116)); // 340px wide -> 224px wide as it degrades
     const h = Math.max(96, Math.round(w / Math.max(1.2, aspect)));
     if (w !== this.lastLowResW || h !== this.lastLowResH) {
       this.renderTarget.setSize(w, h);
@@ -1324,7 +1326,7 @@ export class ChamberScene {
   }
 
   setDegradation(level = 0.18) {
-    this.degradation = Math.max(0, Math.min(1, Number(level) || 0));
+    this.degradation = Math.max(0, Math.min(MAX_DEGRADATION, Number(level) || 0));
     this._updateLowResTarget();
     this._emitSignalState();
   }
@@ -1528,8 +1530,8 @@ export class ChamberScene {
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     this.elapsed += clampedDt;
 
-    // Progressive camera degradation over ~4 minutes of runtime
-    this.degradation = Math.min(1.0, this.degradation + clampedDt * 0.0034);
+    // Progressive camera degradation over ~4 minutes of runtime (capped so silhouettes stay legible)
+    this.degradation = Math.min(MAX_DEGRADATION, this.degradation + clampedDt * 0.0024);
     this._updateLowResTarget();
 
     // Rolling AC mains hum bar moves steadily across the feed

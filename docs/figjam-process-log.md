@@ -84,6 +84,21 @@ Drag these PNGs from `docs/process-screenshots/` directly into this FigJam secti
 
 ---
 
+## Pass 3 — Final Polish (Audio Crackling Fix + Legible Max CCTV Decay)
+
+- **`AudioManager.js` — Head-turn crackling fix**
+  - Moved constant listener axes (`forwardY = 0`, `upX = 0`, `upY = 1`, `upZ = 0`) initialization into `init()` so they are set once instead of re-scheduled on every yaw packet.
+  - Added `< 0.3°` sensor jitter deadband (with `-180°/+180°` wraparound handling).
+  - Cancelled pending automation on `forwardX`/`forwardZ` (`cancelAndHoldAtTime` with `cancelScheduledValues` + anchor fallback) before calling `setTargetAtTime(..., now, 0.025)`.
+  - Verified with automated Node AudioParam mock assertions (`withHold=true` & `withHold=false`).
+
+- **`ChamberScene.js` — Max degradation tuning (before/after)**
+  - Capped max `degradation` at `0.78` (`MAX_DEGRADATION`) so `SIGNAL: FAILING` (`>= 0.72`) stays damaged and eerie without dissolving into unreadable snow.
+  - Raised minimum low-res render target width from `160px` to `224px` (`340px -> 224px`), softened `staticAmp`/`coarseGrain`, salt-and-pepper specks, tear shift, sync-bar snow, and macro-block dropouts, and nudged anomaly opacity (`0.34 -> 0.40`) & edge rim brightness.
+  - Preserved before-tuning captures (`08-before-tuning.png`, `09-before-tuning.png`) alongside refreshed tuned shots (`07-abysmal-cctv-early.png`, `08-abysmal-cctv-degraded.png`, `09-abysmal-cctv-glitch.png`).
+
+---
+
 ## Column 5 — My Takeaways (EDIT ME)
 
 - **`[FILL IN YOUR OWN WORDS]` — What I learned**

@@ -14,6 +14,7 @@ export class AudioManager {
     this.analyser = null;
     this.isInitialized = false;
     this._currentYaw = 0; // Degrees (-180 to 180)
+    this._lastAppliedYaw = null;
     this._onStateChangeCallbacks = new Set();
   }
 
@@ -60,8 +61,23 @@ export class AudioManager {
     this.compressor.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
 
-    // Set initial listener orientation (facing forward: 0 degrees)
-    this.setListenerYaw(0);
+    // Set constant listener orientation axes once and apply initial yaw
+    const listener = this.ctx.listener;
+    const initRad = (this._currentYaw * Math.PI) / 180;
+    const initFx = Math.sin(initRad);
+    const initFz = -Math.cos(initRad);
+    const initNow = this.ctx.currentTime;
+    if (listener.forwardX && listener.forwardX.setValueAtTime) {
+      listener.forwardX.setValueAtTime(initFx, initNow);
+      listener.forwardY.setValueAtTime(0, initNow);
+      listener.forwardZ.setValueAtTime(initFz, initNow);
+      listener.upX.setValueAtTime(0, initNow);
+      listener.upY.setValueAtTime(1, initNow);
+      listener.upZ.setValueAtTime(0, initNow);
+      this._lastAppliedYaw = this._currentYaw;
+    } else {
+      this.setListenerYaw(this._currentYaw, true);
+    }
 
     // Listen to state changes
     this.ctx.onstatechange = () => {
@@ -121,30 +137,42 @@ export class AudioManager {
    *   forwardZ = -cos(theta)
    * Up vector remains fixed: (0, 1, 0)
    */
-  setListenerYaw(yawDegrees) {
+  setListenerYaw(yawDegrees, force = false) {
+    if (!Number.isFinite(yawDegrees)) return;
+
+    // Ignore tiny sensor jitter (< 0.3 degrees), accounting for -180/+180 wraparound
+    if (!force && this._lastAppliedYaw !== null) {
+      let delta = Math.abs(yawDegrees - this._lastAppliedYaw) % 360;
+      if (delta > 180) delta = 360 - delta;
+      if (delta < 0.3) return;
+    }
+
     this._currentYaw = yawDegrees;
     if (!this.ctx) return;
 
     const listener = this.ctx.listener;
     const rad = (yawDegrees * Math.PI) / 180;
     const fx = Math.sin(rad);
-    const fy = 0;
     const fz = -Math.cos(rad);
-    const ux = 0;
-    const uy = 1;
-    const uz = 0;
-
     const now = this.ctx.currentTime;
 
-    // Modern AudioParam orientation API
-    if (listener.forwardX && listener.forwardX.setValueAtTime) {
+    // Modern AudioParam orientation API (only horizontal forward axes change on yaw)
+    if (listener.forwardX && listener.forwardX.setTargetAtTime) {
       try {
-        listener.forwardX.setTargetAtTime(fx, now, 0.02);
-        listener.forwardY.setTargetAtTime(fy, now, 0.02);
-        listener.forwardZ.setTargetAtTime(fz, now, 0.02);
-        listener.upX.setTargetAtTime(ux, now, 0.02);
-        listener.upY.setTargetAtTime(uy, now, 0.02);
-        listener.upZ.setTargetAtTime(uz, now, 0.02);
+        if (typeof listener.forwardX.cancelAndHoldAtTime === 'function') {
+          listener.forwardX.cancelAndHoldAtTime(now);
+          listener.forwardZ.cancelAndHoldAtTime(now);
+        } else {
+          const curFx = listener.forwardX.value;
+          const curFz = listener.forwardZ.value;
+          listener.forwardX.cancelScheduledValues(now);
+          listener.forwardZ.cancelScheduledValues(now);
+          listener.forwardX.setValueAtTime(curFx, now);
+          listener.forwardZ.setValueAtTime(curFz, now);
+        }
+        listener.forwardX.setTargetAtTime(fx, now, 0.025);
+        listener.forwardZ.setTargetAtTime(fz, now, 0.025);
+        this._lastAppliedYaw = yawDegrees;
         return;
       } catch (e) {
         // Fallback to legacy API if AudioParam fails
@@ -153,7 +181,8 @@ export class AudioManager {
 
     // Legacy setOrientation API fallback
     if (typeof listener.setOrientation === 'function') {
-      listener.setOrientation(fx, fy, fz, ux, uy, uz);
+      listener.setOrientation(fx, 0, fz, 0, 1, 0);
+      this._lastAppliedYaw = yawDegrees;
     }
   }
 
@@ -211,6 +240,7 @@ export class AudioManager {
       await this.ctx.close();
     }
     this.isInitialized = false;
+    this._lastAppliedYaw = null;
     this.ctx = null;
     this.masterGain = null;
     this.compressor = null;
