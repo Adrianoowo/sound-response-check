@@ -392,6 +392,9 @@ function trackerQrPlugin() {
           return;
         }
         try {
+          const reqUrl = new URL(req.url || '/', 'http://localhost');
+          const requestedFile = reqUrl.searchParams.get('file') || 'scenario.json';
+          const safeFile = /^[a-zA-Z0-9_-]+\.json$/.test(requestedFile) ? requestedFile : 'scenario.json';
           const scenario = await readJsonBody(req, 10 * 1024 * 1024);
           if (!scenario || !Array.isArray(scenario.stages)) {
             res.statusCode = 400;
@@ -399,15 +402,15 @@ function trackerQrPlugin() {
             res.end(JSON.stringify({ ok: false, error: 'Invalid scenario JSON: missing stages array.' }));
             return;
           }
-          const targetPath = resolve(__dirname, 'public/scenario.json');
+          const targetPath = resolve(__dirname, 'public', safeFile);
           fs.mkdirSync(resolve(__dirname, 'public'), { recursive: true });
           fs.writeFileSync(targetPath, JSON.stringify(scenario, null, 2) + '\n', 'utf8');
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ ok: true, path: 'public/scenario.json' }));
+          res.end(JSON.stringify({ ok: true, path: `public/${safeFile}` }));
         } catch (err) {
           res.statusCode = 500;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ ok: false, error: err.message || 'Failed to save public/scenario.json' }));
+          res.end(JSON.stringify({ ok: false, error: err.message || 'Failed to save scenario JSON' }));
         }
       });
 

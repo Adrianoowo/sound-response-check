@@ -1146,30 +1146,6 @@ export class ChamberScene {
     const imuLed = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.014, 0.014, 0.012)), sensorLedMat);
     imuLed.position.set(0, 0.19, -0.146);
     this.headGroup.add(imuLed);
-
-    // Circumaural headphones (makes head yaw very clear in monochrome silhouette)
-    const band = new THREE.Mesh(
-      this._trackGeo(new THREE.BoxGeometry(0.228, 0.026, 0.045)),
-      gearMat
-    );
-    band.position.set(0, 0.295, -0.005);
-    this.headGroup.add(band);
-
-    const earCupGeo = this._trackGeo(new THREE.CylinderGeometry(0.056, 0.056, 0.042, 12));
-    for (const ex of [-0.112, 0.112]) {
-      const cup = new THREE.Mesh(earCupGeo, gearMat);
-      cup.rotation.z = Math.PI / 2;
-      cup.position.set(ex, 0.175, -0.005);
-      this.headGroup.add(cup);
-    }
-
-    // Headphone connecting side arms
-    const armGeo = this._trackGeo(new THREE.BoxGeometry(0.018, 0.13, 0.028));
-    for (const ex of [-0.112, 0.112]) {
-      const arm = new THREE.Mesh(armGeo, gearMat);
-      arm.position.set(ex, 0.235, -0.005);
-      this.headGroup.add(arm);
-    }
   }
 
   _buildAnomaly() {

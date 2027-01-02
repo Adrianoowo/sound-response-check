@@ -457,8 +457,22 @@ class SpatialScenarioEditor {
   async loadInitialScenario() {
     if (this._initialScenarioLoaded) return;
 
-    // Try to load cached scenario from localStorage
-    const saved = localStorage.getItem('sound_response_scenario_draft');
+    const params = new URLSearchParams(window.location.search);
+    const rawScenarioParam = (params.get('scenario') || '').trim();
+    const lowerParam = rawScenarioParam.toLowerCase();
+    let targetFile = 'scenario.json';
+    if (lowerParam === 'v2' || lowerParam === 'scenario_v2.json') {
+      targetFile = 'scenario_v2.json';
+    } else if (/^[a-zA-Z0-9_-]+\.json$/.test(rawScenarioParam)) {
+      targetFile = rawScenarioParam;
+    }
+    this.targetScenarioFile = targetFile;
+    this.draftStorageKey = targetFile === 'scenario.json'
+      ? 'sound_response_scenario_draft'
+      : `sound_response_scenario_draft_${targetFile.replace(/\.json$/i, '')}`;
+
+    // Try to load cached scenario from localStorage (scoped per scenario file)
+    const saved = localStorage.getItem(this.draftStorageKey);
     if (saved) {
       try {
         if (this._initialScenarioLoaded) return;
@@ -466,20 +480,20 @@ class SpatialScenarioEditor {
         if (parsed && parsed.stages && Array.isArray(parsed.stages)) {
           this.scenario = parsed;
           this._initialScenarioLoaded = true;
-          this.showToast('Loaded active draft from local storage.');
+          this.showToast(`Loaded active draft (${targetFile}) from local storage.`);
           return;
         } else {
-          localStorage.removeItem('sound_response_scenario_draft');
+          localStorage.removeItem(this.draftStorageKey);
         }
       } catch (e) {
         console.warn('Failed to parse cached scenario:', e);
-        try { localStorage.removeItem('sound_response_scenario_draft'); } catch (err) {}
+        try { localStorage.removeItem(this.draftStorageKey); } catch (err) {}
       }
     }
 
-    // Otherwise fetch public/scenario.json
+    // Otherwise fetch public/<targetFile>
     try {
-      const resp = await fetch('../../public/scenario.json');
+      const resp = await fetch(`../../public/${targetFile}`);
       if (resp.ok) {
         const data = await resp.json();
         if (this._initialScenarioLoaded) return;
@@ -492,7 +506,7 @@ class SpatialScenarioEditor {
     }
 
     try {
-      const resp = await fetch('/scenario.json');
+      const resp = await fetch(`/${targetFile}`);
       if (resp.ok) {
         const data = await resp.json();
         if (this._initialScenarioLoaded) return;
@@ -512,7 +526,7 @@ class SpatialScenarioEditor {
   saveDraft() {
     if (!this.scenario) return;
     try {
-      localStorage.setItem('sound_response_scenario_draft', JSON.stringify(this.scenario));
+      localStorage.setItem(this.draftStorageKey || 'sound_response_scenario_draft', JSON.stringify(this.scenario));
     } catch (e) {
       console.warn('Could not save draft to localStorage:', e);
     }
@@ -4466,7 +4480,11 @@ class SpatialScenarioEditor {
     }
 
     try {
-      const res = await fetch('/__scenario/save', {
+      const saveFile = this.targetScenarioFile || 'scenario.json';
+      const saveUrl = saveFile === 'scenario.json'
+        ? '/__scenario/save'
+        : `/__scenario/save?file=${encodeURIComponent(saveFile)}`;
+      const res = await fetch(saveUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(this.scenario)
@@ -4475,7 +4493,7 @@ class SpatialScenarioEditor {
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
-      this.showToast('Saved directly to public/scenario.json');
+      this.showToast(`Saved directly to public/${saveFile}`);
     } catch (err) {
       this.showToast(`Direct save unavailable (${err.message}). Use EXPORT to download.`);
     } finally {

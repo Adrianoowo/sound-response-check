@@ -16,6 +16,24 @@ import { SingleButton } from '../shared/input/SingleButton.js';
 import { ChamberScene } from './visualizer/ChamberScene.js';
 import { SpectatorView } from './visualizer/SpectatorView.js';
 
+const SCENARIO_LABELS = {
+  'scenario.json': 'Site-19 Acoustic Protocol (Original)',
+  'scenario_v2.json': 'Sealed Chamber // First-Person Proximity Edition'
+};
+
+function resolveScenarioFile(explicit = null) {
+  let raw = explicit;
+  if (!raw) {
+    const params = new URLSearchParams(window.location.search);
+    raw = params.get('scenario') || '';
+  }
+  const lower = String(raw).trim().toLowerCase();
+  if (lower === 'v2' || lower === 'scenario_v2.json') return 'scenario_v2.json';
+  if (lower === 'v1' || lower === 'scenario.json' || lower === '') return 'scenario.json';
+  if (/^[a-zA-Z0-9._-]+\.json$/.test(raw)) return raw;
+  return 'scenario.json';
+}
+
 function resolveTrackerWsUrl() {
   const params = new URLSearchParams(window.location.search);
   const explicit = params.get('ws');
@@ -51,6 +69,7 @@ class SoundResponsePlayer {
       }
     });
 
+    this.scenarioFile = resolveScenarioFile();
     this.scenario = null;
     this.currentStageIndex = 0;
     this.playheadTime = 0;
@@ -73,6 +92,11 @@ class SoundResponsePlayer {
     this.lastLatencyMs = null;
     this.lastHoldDurationMs = 0;
     this.falseTriggers = 0;
+    this.failedHoldCount = 0;
+    this.missedToneCount = 0;
+    this.stageSawExpectedCue = false;
+    this.stageAnsweredExpected = false;
+    this.recentPressTimestamps = [];
     this.channelLabel = 'CH-B AMBIENT';
     this.hotMicActive = false;
     this.hotMicClearTimer = null;
@@ -86,33 +110,56 @@ class SoundResponsePlayer {
     this.rafId = null;
 
     this._bindEvents();
+    this._syncScenarioPickerUi();
     this._installDebugApi();
-    this._loadScenario();
+    this._loadScenario(this.scenarioFile);
     this._startRenderLoop();
   }
 
-  async _loadScenario() {
-    const candidates = ['/scenario.json', '../../scenario.json', './scenario.json'];
-    for (const url of candidates) {
-      try {
-        const resp = await fetch(url, { cache: 'no-store' });
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data && Array.isArray(data.stages) && data.stages.length > 0) {
-            this.scenario = data;
-            this.currentStageIndex = 0;
-            if (typeof data.defaultMasterVolume === 'number') {
-              this.am.setMasterVolume(data.defaultMasterVolume, 0.01);
+  _syncScenarioPickerUi() {
+    const opts = document.querySelectorAll('.scenario-opt');
+    opts.forEach((btn) => {
+      const target = resolveScenarioFile(btn.dataset.scenario);
+      btn.classList.toggle('is-active', target === this.scenarioFile);
+    });
+    const desc = document.getElementById('scenarioDescReadout');
+    if (desc) {
+      desc.textContent = SCENARIO_LABELS[this.scenarioFile] || this.scenarioFile;
+    }
+  }
+
+  async _loadScenario(fileName = null) {
+    const targetFile = resolveScenarioFile(fileName || this.scenarioFile);
+    this.scenarioFile = targetFile;
+    this._syncScenarioPickerUi();
+
+    const filesToTry = targetFile === 'scenario.json' ? ['scenario.json'] : [targetFile, 'scenario.json'];
+    for (const f of filesToTry) {
+      const candidates = [`/${f}`, `../../${f}`, `./${f}`];
+      for (const url of candidates) {
+        try {
+          const resp = await fetch(url, { cache: 'no-store' });
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data && Array.isArray(data.stages) && data.stages.length > 0) {
+              this.scenario = data;
+              this.scenarioFile = f;
+              this.currentStageIndex = 0;
+              this._syncScenarioPickerUi();
+              if (typeof data.defaultMasterVolume === 'number') {
+                this.am.setMasterVolume(data.defaultMasterVolume, 0.01);
+              }
+              console.log(`[Player] Loaded scenario "${data.title}" (${data.stages.length} stages) from ${url}`);
+              return data;
             }
-            console.log(`[Player] Loaded scenario "${data.title}" (${data.stages.length} stages) from ${url}`);
-            return;
           }
+        } catch {
+          // Try next candidate
         }
-      } catch {
-        // Try next candidate
       }
     }
-    console.warn('[Player] Could not load scenario.json; running in standby CCTV mode.');
+    console.warn(`[Player] Could not load ${targetFile}; running in standby CCTV mode.`);
+    return null;
   }
 
   _bindEvents() {
@@ -136,6 +183,25 @@ class SoundResponsePlayer {
       startFromGesture();
     });
     initOverlay?.addEventListener('click', startFromGesture);
+
+    // Scenario V1 / V2 picker (strictly pre-session)
+    document.querySelectorAll('.scenario-opt').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.isInitialized) return;
+        const chosen = resolveScenarioFile(btn.dataset.scenario);
+        this.scenarioFile = chosen;
+        this._syncScenarioPickerUi();
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('scenario', chosen === 'scenario_v2.json' ? 'v2' : 'v1');
+          window.history.replaceState({}, '', url.toString());
+        } catch {
+          // Ignore history errors on restricted origins
+        }
+        this._loadScenario(chosen);
+      });
+    });
 
     // End-of-protocol restart overlay
     const restartButton = document.getElementById('restartButton');
@@ -187,6 +253,17 @@ class SoundResponsePlayer {
       const stage = this.getCurrentStage();
       if (!stage) return;
 
+      // Track rolling press burst for panic-mash detection (active only when stage opts in)
+      const pressNow = performance.now();
+      this.recentPressTimestamps.push(pressNow);
+      this.recentPressTimestamps = this.recentPressTimestamps.filter(t => pressNow - t <= 3200);
+      if (stage.panicSpamTarget && this.recentPressTimestamps.length >= 3) {
+        this.recentPressTimestamps = [];
+        this.triggerFalsePressAlert('BARRIER DROP // PANIC INPUT');
+        this.jumpToStage(stage.panicSpamTarget);
+        return;
+      }
+
       // 1. Check on_response trigger cues
       const triggerCue = Array.isArray(stage.cues)
         ? stage.cues.find(c =>
@@ -227,6 +304,8 @@ class SoundResponsePlayer {
               ? 'BARRIER DROP // SILENCE BREACH'
               : 'BARRIER DROP // FALSE TRIGGER'
           );
+        } else if (this.stageSawExpectedCue) {
+          this.stageAnsweredExpected = true;
         }
         if (this._tryValidatedHoldJump(activeZone.id)) return;
         if (activeZone.action === 'jump_stage' && activeZone.targetStageId) {
@@ -252,11 +331,23 @@ class SoundResponsePlayer {
       // 4. Valid expected chime response
       if (event.latency !== null) {
         this.lastLatencyMs = event.latency;
+        this.stageAnsweredExpected = true;
         return;
       }
 
       // 5. Unprompted / panic press outside any valid window → barrier drop alert
       this.triggerFalsePressAlert('BARRIER DROP // FALSE TRIGGER');
+      if (this.scenario?.enableEscalation) {
+        this.synth.playSample({
+          file: 'assets/audio/foley/latch_drop_trip.wav',
+          duration: 1.1,
+          gain: 0.42,
+          azimuth: 0,
+          elevation: -10,
+          distance: 1.15,
+          allowFallback: false
+        });
+      }
     });
 
     this.button.onRelease((event) => {
@@ -278,7 +369,7 @@ class SoundResponsePlayer {
     }
 
     if (!this.scenario) {
-      await this._loadScenario();
+      await this._loadScenario(this.scenarioFile);
     }
 
     if (this.scenario && this.scenario.stages.length > 0) {
@@ -334,11 +425,28 @@ class SoundResponsePlayer {
       return false;
     }
 
+    // Track failed holds & missed expected tones when leaving the previous stage
+    const prevStage = this.getCurrentStage();
+    if (prevStage && prevStage.id !== this.scenario.stages[idx].id) {
+      if (Array.isArray(prevStage.holdZones)) {
+        for (const hz of prevStage.holdZones) {
+          if (this.playheadTime >= (hz.startTime || 0) + (hz.duration || 0) && !this.validatedHoldZoneIds.has(hz.id)) {
+            this.failedHoldCount++;
+          }
+        }
+      }
+      if (this.stageSawExpectedCue && !this.stageAnsweredExpected) {
+        this.missedToneCount++;
+      }
+    }
+
     this.synth.stopAll();
     this.activeCueVoices.clear();
     this.button.clearActiveCue();
     this._clearHoldState();
     this.validatedHoldZoneIds.clear();
+    this.stageSawExpectedCue = false;
+    this.stageAnsweredExpected = false;
 
     this.currentStageIndex = idx;
     this.playheadTime = 0;
@@ -464,20 +572,43 @@ class SoundResponsePlayer {
     }
 
     if (cue.type === 'trigger') {
-      if (cue.triggerCondition === 'immediate') {
+      const cond = cue.triggerCondition || 'immediate';
+      const threshold = Number.isFinite(cue.threshold) ? cue.threshold : 1;
+
+      if (cond === 'immediate') {
         if (this._tryValidatedHoldJump(cue.id)) return;
         if (cue.targetStageId) {
           this.jumpToStage(cue.targetStageId);
           return;
         }
-      }
-      if (cue.triggerCondition === 'on_response') {
+      } else if (cond === 'if_false_triggers_gte') {
+        if (this.falseTriggers >= threshold && cue.targetStageId) {
+          this.jumpToStage(cue.targetStageId);
+        }
+        return;
+      } else if (cond === 'if_false_triggers_lt') {
+        if (this.falseTriggers < threshold && cue.targetStageId) {
+          this.jumpToStage(cue.targetStageId);
+        }
+        return;
+      } else if (cond === 'if_holds_failed_gte') {
+        if (this.failedHoldCount >= threshold && cue.targetStageId) {
+          this.jumpToStage(cue.targetStageId);
+        }
+        return;
+      } else if (cond === 'if_missed_tones_gte') {
+        if (this.missedToneCount >= threshold && cue.targetStageId) {
+          this.jumpToStage(cue.targetStageId);
+        }
+        return;
+      } else if (cond === 'on_response') {
         this.button.setActiveCue(cue, performance.now());
       }
       return;
     }
 
     if (cue.expectResponse) {
+      this.stageSawExpectedCue = true;
       this.button.setActiveCue(cue, performance.now());
     }
 
@@ -729,7 +860,9 @@ class SoundResponsePlayer {
       simulateAudio: (level = 0.72) => this.view.setSimulatedAudio(level),
       stopSimulatedAudio: () => this.view.setSimulatedAudio(0),
       jumpStage: (stageIdOrIndex) => this.jumpToStage(stageIdOrIndex),
+      loadScenario: (fileName) => this._loadScenario(fileName),
       getState: () => ({
+        scenarioFile: this.scenarioFile,
         isInitialized: this.isInitialized,
         isPlaying: this.isPlaying,
         stageId: this.getCurrentStage()?.id || null,
@@ -737,6 +870,8 @@ class SoundResponsePlayer {
         yaw: this.tracker.currentYaw,
         buttonPressed: this.button.isPressed,
         falseTriggers: this.falseTriggers,
+        failedHoldCount: this.failedHoldCount,
+        missedToneCount: this.missedToneCount,
         signalState: this.chamber.getSignalState(),
         degradation: Number(this.chamber.getDegradation().toFixed(2)),
         cameraFps: this.chamber.getCameraFps(),

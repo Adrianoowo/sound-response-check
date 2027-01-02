@@ -51,6 +51,9 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
+    endAzimuth = undefined,
+    endElevation = undefined,
+    endDistance = undefined,
     attack = 0.03,
     release = 0.05,
     startTime = 0
@@ -63,6 +66,7 @@ export class Synthesizer {
     // Create 3D Spatial Panner
     const panner = new SpatialPanner(this.ctx, this.masterDestination);
     panner.setPosition(azimuth, elevation, distance, 0);
+    this._maybeScheduleArc(panner, azimuth, elevation, distance, endAzimuth, endElevation, endDistance, t0, duration);
 
     // Voice Gain Node with smooth envelope to prevent clicks
     const voiceGain = this.ctx.createGain();
@@ -137,6 +141,9 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
+    endAzimuth = undefined,
+    endElevation = undefined,
+    endDistance = undefined,
     startTime = 0
   } = {}) {
     if (!this.ctx) return null;
@@ -149,6 +156,7 @@ export class Synthesizer {
 
     const panner = new SpatialPanner(this.ctx, this.masterDestination);
     panner.setPosition(azimuth, elevation, distance, 0);
+    this._maybeScheduleArc(panner, azimuth, elevation, distance, endAzimuth, endElevation, endDistance, t0, duration);
 
     const mainGain = this.ctx.createGain();
     mainGain.gain.setValueAtTime(0.0001, t0);
@@ -233,6 +241,9 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
+    endAzimuth = undefined,
+    endElevation = undefined,
+    endDistance = undefined,
     startTime = 0
   } = {}) {
     if (!this.ctx) return null;
@@ -242,6 +253,7 @@ export class Synthesizer {
 
     const panner = new SpatialPanner(this.ctx, this.masterDestination);
     panner.setPosition(azimuth, elevation, distance, 0);
+    this._maybeScheduleArc(panner, azimuth, elevation, distance, endAzimuth, endElevation, endDistance, t0, duration);
 
     const voiceGain = this.ctx.createGain();
     voiceGain.gain.setValueAtTime(0.0001, t0);
@@ -322,6 +334,9 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
+    endAzimuth = undefined,
+    endElevation = undefined,
+    endDistance = undefined,
     startTime = 0
   } = {}) {
     if (!this.ctx) return null;
@@ -331,6 +346,7 @@ export class Synthesizer {
 
     const panner = new SpatialPanner(this.ctx, this.masterDestination);
     panner.setPosition(azimuth, elevation, distance, 0);
+    this._maybeScheduleArc(panner, azimuth, elevation, distance, endAzimuth, endElevation, endDistance, t0, duration);
 
     // Generate 1-second white noise buffer
     const bufferSize = Math.floor(this.ctx.sampleRate * Math.min(2.0, duration));
@@ -452,6 +468,24 @@ export class Synthesizer {
   }
 
   /**
+   * Schedule a polar arc on a SpatialPanner when any end* coordinate is provided.
+   */
+  _maybeScheduleArc(panner, az, el, dist, endAz, endEl, endDist, startTime, duration) {
+    if (Number.isFinite(endAz) || Number.isFinite(endEl) || Number.isFinite(endDist)) {
+      panner.scheduleArc(
+        az,
+        el,
+        dist,
+        Number.isFinite(endAz) ? endAz : az,
+        Number.isFinite(endEl) ? endEl : el,
+        Number.isFinite(endDist) ? endDist : dist,
+        startTime,
+        duration
+      );
+    }
+  }
+
+  /**
    * Play an audio sample file or fallback synthesized cue
    */
   async playSample({
@@ -461,6 +495,9 @@ export class Synthesizer {
     azimuth = 0,
     elevation = 0,
     distance = 1,
+    endAzimuth = undefined,
+    endElevation = undefined,
+    endDistance = undefined,
     startTime = 0,
     allowFallback = true
   } = {}) {
@@ -519,6 +556,7 @@ export class Synthesizer {
     const voiceGain = this.ctx.createGain();
     const effectiveDur = duration > 0 ? Math.min(duration, buffer.duration) : buffer.duration;
     const tEnd = t0 + effectiveDur;
+    this._maybeScheduleArc(panner, azimuth, elevation, distance, endAzimuth, endElevation, endDistance, t0, effectiveDur);
     const attackEnd = Math.min(tEnd, t0 + 0.02);
     const releaseStart = Math.max(attackEnd, tEnd - 0.05);
 

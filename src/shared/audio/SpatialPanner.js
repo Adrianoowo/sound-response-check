@@ -88,6 +88,92 @@ export class SpatialPanner {
   }
 
   /**
+   * Schedule a smooth 3D polar-arc trajectory from start to end coordinates.
+   * Azimuth interpolates linearly in degrees (without wrapping) so authors can
+   * control orbit direction explicitly:
+   *   -135 -> -225 orbits through 180° (behind the listener's head)
+   *   -135 -> +135 orbits through 0° (in front of the listener's face)
+   *
+   * @param {number} startAz - Starting azimuth in degrees
+   * @param {number} startEl - Starting elevation in degrees
+   * @param {number} startDist - Starting distance in meters
+   * @param {number} endAz - Ending azimuth in degrees
+   * @param {number} endEl - Ending elevation in degrees
+   * @param {number} endDist - Ending distance in meters
+   * @param {number} startTime - AudioContext start time in seconds
+   * @param {number} duration - Arc duration in seconds
+   * @param {number} [steps=24] - Number of linear ramp waypoints
+   */
+  scheduleArc(
+    startAz,
+    startEl = 0,
+    startDist = 1,
+    endAz = startAz,
+    endEl = startEl,
+    endDist = startDist,
+    startTime = 0,
+    duration = 1,
+    steps = 24
+  ) {
+    const toCart = (azDeg, elDeg, distM) => {
+      const d = Math.max(0.1, distM);
+      const azRad = (azDeg * Math.PI) / 180;
+      const elRad = (elDeg * Math.PI) / 180;
+      return {
+        x: d * Math.sin(azRad) * Math.cos(elRad),
+        y: d * Math.sin(elRad),
+        z: -d * Math.cos(azRad) * Math.cos(elRad)
+      };
+    };
+
+    const t0 = startTime > 0 ? startTime : this.ctx.currentTime;
+    const dur = Math.max(0.05, Number(duration) || 0.05);
+    const numSteps = Math.max(2, Math.min(64, Math.round(steps)));
+
+    this.azimuth = endAz;
+    this.elevation = endEl;
+    this.distance = Math.max(0.1, endDist);
+
+    const p0 = toCart(startAz, startEl, startDist);
+
+    if (
+      this.panner.positionX &&
+      this.panner.positionX.setValueAtTime &&
+      this.panner.positionX.linearRampToValueAtTime
+    ) {
+      try {
+        this.panner.positionX.cancelScheduledValues(t0);
+        this.panner.positionY.cancelScheduledValues(t0);
+        this.panner.positionZ.cancelScheduledValues(t0);
+
+        this.panner.positionX.setValueAtTime(p0.x, t0);
+        this.panner.positionY.setValueAtTime(p0.y, t0);
+        this.panner.positionZ.setValueAtTime(p0.z, t0);
+
+        for (let i = 1; i <= numSteps; i++) {
+          const u = i / numSteps;
+          const az = startAz + (endAz - startAz) * u;
+          const el = startEl + (endEl - startEl) * u;
+          const dist = startDist + (endDist - startDist) * u;
+          const p = toCart(az, el, dist);
+          const ti = t0 + dur * u;
+          this.panner.positionX.linearRampToValueAtTime(p.x, ti);
+          this.panner.positionY.linearRampToValueAtTime(p.y, ti);
+          this.panner.positionZ.linearRampToValueAtTime(p.z, ti);
+        }
+        return toCart(endAz, endEl, endDist);
+      } catch (e) {
+        // Fall back to static starting position
+      }
+    }
+
+    if (typeof this.panner.setPosition === 'function') {
+      this.panner.setPosition(p0.x, p0.y, p0.z);
+    }
+    return p0;
+  }
+
+  /**
    * Connect an audio source node to this spatial panner
    * @param {AudioNode} sourceNode 
    */
